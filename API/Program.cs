@@ -14,7 +14,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddCors(
     options => options.AddDefaultPolicy(builder =>
     {
-        builder.WithOrigins("http://localhost:4200", "https://localhost:4200").AllowAnyHeader().AllowAnyMethod().AllowCredentials();
+        builder.WithOrigins("http://localhost:4200", "https://localhost:4200", "http://localhost:5173").AllowAnyHeader().AllowAnyMethod().AllowCredentials();
     }
 
     )
@@ -26,7 +26,8 @@ if (string.IsNullOrEmpty(jwtSecretKey))
     throw new InvalidOperationException("JWT Secret Key is not configured in appsettings.json or environment variables");
 }
 
-builder.Services.AddDbContext<AppDbContext>(x => x.UseSqlite("Data Source=chat.db"));
+builder.Services.AddDbContext<AppDbContext>(x => 
+    x.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
 builder.Services.AddIdentityCore<AppUser>()
     .AddEntityFrameworkStores<AppDbContext>()
@@ -82,7 +83,7 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
-app.UseCors(x => x.AllowAnyHeader().AllowAnyMethod().AllowCredentials().WithOrigins("http://localhost:4200", "https://localhost:4200"));
+app.UseCors(x => x.AllowAnyHeader().AllowAnyMethod().AllowCredentials().WithOrigins("http://localhost:4200", "https://localhost:4200", "http://localhost:5173"));
 
 app.UseHttpsRedirection();
 app.UseAuthentication();
