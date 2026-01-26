@@ -19,31 +19,32 @@ public static class AccountEndpoint
         group.MapPost("/register", async (HttpContext context, UserManager<AppUser>
         userManager, [FromForm] string fullname, [FromForm] string email,
         [FromForm] string password, [FromForm] string username, [FromForm] IFormFile? profileImage) =>
-
-        //IFormFile is nullable to allow registration without a profile image
         {
             var userFromDb = await userManager.FindByEmailAsync(email);
             if (userFromDb is not null)
             {
-                return Results.BadRequest(Response<string>.Failure("User already exists"));
+                return Results.BadRequest(Response<string>.Failure("User with this email already exists"));
             }
 
-            // Validate the profile image if provided
-            if (profileImage is null)
+            var userByUsername = await userManager.FindByNameAsync(username);
+            if (userByUsername is not null)
             {
-                return Results.BadRequest(Response<string>.Failure("Profile image is required"));
+                return Results.BadRequest(Response<string>.Failure("Username is already taken"));
             }
 
-            var picture = await FileUpload.Upload(profileImage);
-
-            picture = $"{context.Request.Scheme}://{context.Request.Host}/uploads/{picture}";
+            string? picture = null;
+            if (profileImage is not null)
+            {
+                var filename = await FileUpload.Upload(profileImage);
+                picture = $"{context.Request.Scheme}://{context.Request.Host}/uploads/{filename}";
+            }
 
             var user = new AppUser
             {
                 Email = email,
                 FullName = fullname,
                 UserName = username,
-                ProfileImage = picture
+                ProfileImage = picture ?? "" // Empty or null indicates default avatar
             };
 
             var result = await userManager.CreateAsync(user, password);
@@ -64,7 +65,9 @@ public static class AccountEndpoint
                 return Results.BadRequest(Response<string>.Failure("Invalid login details"));
             }
 
-            var user = await userManager.FindByEmailAsync(dto.Email);
+            // check if email or username
+            var user = await userManager.FindByEmailAsync(dto.Email) ?? await userManager.FindByNameAsync(dto.Email);
+            
             if (user is null)
             {
                 return Results.BadRequest(Response<string>.Failure("User not found"));
@@ -79,7 +82,6 @@ public static class AccountEndpoint
 
             var token = tokenService.GenerateToken(user.Id, user.UserName!);
             return Results.Ok(Response<string>.Success(token, "Login successful"));
-
         });
 
         group.MapGet("/me", async (HttpContext context, UserManager<AppUser> UserManager) =>
