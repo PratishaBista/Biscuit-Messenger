@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+@theme {
+    --font-pixel: "VT323", monospace;
+    --font-small-pixel: "Silkscreen", sans-serif;
+    --font-game: "Press Start 2P", system-ui;
+
+    --color-canvas: #D1D1D1;
+    --color-surface: #E0E0E0;
+    --color-border: #808080;
+    --color-text-main: #000000;
+    --color-text-muted: #555555;
+    --color-brand: #AFE2E5;
+    --color-danger: #FF0000;
+    --color-success: #00FF00;
+}
+
+@layer base {
+    body {
+        @apply bg-canvas text-text-main font-pixel antialiased;
+        font-size: 20px;
+        image-rendering: pixelated;
+        background-image:
+            linear-gradient(45deg, #c5c5c5 25%, transparent 25%),
+            linear-gradient(-45deg, #c5c5c5 25%, transparent 25%),
+            linear-gradient(45deg, transparent 75%, #c5c5c5 75%),
+            linear-gradient(-45deg, transparent 75%, #c5c5c5 75%);
+        background-size: 4px 4px;
+        background-position: 0 0, 0 2px, 2px 2px, 2px 0;
+    }
+
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6 {
+        @apply font-game uppercase;
+        font-size: 0.8em;
+    }
+
+    input,
+    textarea,
+    button {
+        @apply outline-none appearance-none;
+    }
+}
+
+@layer components {
+
+    .bevel-outset {
+        border: 2px solid;
+        border-color: #FFFFFF #808080 #808080 #FFFFFF;
+        @apply bg-surface;
+    }
+
+    .bevel-inset {
+        border: 2px solid;
+        border-color: #808080 #FFFFFF #FFFFFF #808080;
+        @apply bg-white;
+    }
+
+    .app-window {
+        border: 2px solid;
+        border-color: #FFFFFF #808080 #808080 #FFFFFF;
+        @apply bg-surface p-1;
+    }
+
+    .title-bar {
+        @apply bg-brand text-black px-2 py-1 flex justify-between items-center font-small-pixel font-bold;
+        height: 24px;
+    }
+
+    .btn {
+        border: 2px solid;
+        border-color: #FFFFFF #808080 #808080 #FFFFFF;
+        @apply px-4 py-1 bg-surface hover:bg-white/50 transition-none;
+        font-family: var(--font-small-pixel);
+        font-size: 12px;
+        text-transform: uppercase;
+    }
+
+    .btn:active {
+        border-color: #808080 #FFFFFF #FFFFFF #808080;
+    }
+
+    .btn-primary {
+        @apply bg-brand;
+        box-shadow: 2px 2px 0px 0px rgba(0, 0, 0, 0.5);
+    }
+
+    .input-field {
+        border: 2px solid;
+        border-color: #808080 #FFFFFF #FFFFFF #808080;
+        @apply px-3 py-2 text-xl w-full font-pixel bg-white;
+        color: black;
+    }
+
+    .app-container {
+        @apply max-w-2xl mx-auto px-4;
+    }
+}
+
+::-webkit-scrollbar {
+    width: 16px;
+    background: #d1d1d1;
+}
+
+::-webkit-scrollbar-thumb {
+    border: 2px solid;
+    border-color: #FFFFFF #808080 #808080 #FFFFFF;
+    background: #E0E0E0;
+}
+
+::-webkit-scrollbar-button {
+    border: 2px solid;
+    border-color: #FFFFFF #808080 #808080 #FFFFFF;
+    background: #E0E0E0;
+    display: block;
+    width: 16px;
+    height: 16px;
+}

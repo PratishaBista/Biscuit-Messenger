@@ -1,41 +1,45 @@
-# ASP.NET Core
-bin/
-obj/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.sw?
+*.tmp
+*.bak
 *.user
 *.suo
 *.userosscache
 *.sln.docstates
+
+**/bin/
+**/obj/
+**/publish/
+**/logs/
 *.log
-*.vs/
-*.vscode/
 project.lock.json
 project.fragment.lock.json
 
-# dotnet publish outputs
-**/publish/
-**/wwwroot/dist/
-**/wwwroot/node_modules/
+appsettings.Local.json
+appsettings.*.user.json
+usersecrets.json
+*.local
 
-# secrets & config
-appsettings.Development.json
-appsettings.*.json
+**/node_modules/
+**/dist/
+**/dist-ssr/
+.npm/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
 
-# Angular
-/client/node_modules/
-/client/dist/
-/client/.angular/cache/
-/client/.angular/config.json
-/client/package-lock.json
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
 
-/wwwroot/dist/
-/wwwroot/node_modules/
+*.ntvs*
+*.njsproj
 
-# IDE & OS-generated
-.DS_Store
-Thumbs.db
-*.swp
-*.tmp
-*.bak
-
-# personal notes
 misc/
