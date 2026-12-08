@@ -5,11 +5,12 @@ import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { api } from "../../services/api";
 import { useState } from "react";
-import { useAuth } from "../../context/AuthContext";
+import { useAuth } from "../../context/auth";
 import { PasswordVisibilityToggle } from "../../components/ui/PasswordVisibilityToggle";
 import { StatusHeader } from "../../components/ui/StatusHeader";
 import { FormField } from "../../components/ui/FormField";
 import { ErrorMessage } from "../../components/ui/ErrorMessage";
+import { getErrorMessage } from "../../lib/errors";
 
 const loginSchema = z.object({
     identifier: z.string().min(1, "Username or Email is required"),
@@ -50,8 +51,8 @@ export default function Login() {
             } else {
                 setError(response.data.message || "Login failed");
             }
-        } catch (err: any) {
-            setError(err.response?.data?.message || err.response?.data?.error || "Connection failed.");
+        } catch (err) {
+            setError(getErrorMessage(err));
         }
     };
 

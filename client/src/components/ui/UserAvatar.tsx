@@ -1,7 +1,7 @@
 import type { FC } from "react";
 
 interface UserAvatarProps {
-    src?: string;
+    src?: string | null;
     name: string;
     className?: string;
     size?: number;

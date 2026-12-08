@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { Layout } from "../../layout/Layout";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { api } from "../../services/api";
@@ -9,6 +9,7 @@ import { PasswordVisibilityToggle } from "../../components/ui/PasswordVisibility
 import { StatusHeader } from "../../components/ui/StatusHeader";
 import { FormField } from "../../components/ui/FormField";
 import { ErrorMessage } from "../../components/ui/ErrorMessage";
+import { getErrorMessage } from "../../lib/errors";
 
 const registerSchema = z.object({
     fullName: z.string().min(2, "Full name is required"),
@@ -29,12 +30,12 @@ export default function Register() {
     const [error, setError] = useState("");
     const [showPassword, setShowPassword] = useState(false);
 
-    const { register, handleSubmit, watch, formState: { errors, isSubmitting } } = useForm<RegisterForm>({
+    const { register, handleSubmit, control, formState: { errors, isSubmitting } } = useForm<RegisterForm>({
         resolver: zodResolver(registerSchema),
         mode: "onChange"
     });
 
-    const passwordValue = watch("password", "");
+    const passwordValue = useWatch({ control, name: "password", defaultValue: "" });
 
     const calculateStrength = (pwd: string) => {
         let score = 0;
@@ -67,8 +68,8 @@ export default function Register() {
             } else {
                 setError(typeof response.data.message === 'string' ? response.data.message : "Registration failed");
             }
-        } catch (err: any) {
-            setError(err.response?.data?.message || err.response?.data?.error || "Connection failed.");
+        } catch (err) {
+            setError(getErrorMessage(err));
         }
     };
 

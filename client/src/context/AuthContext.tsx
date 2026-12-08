@@ -1,31 +1,34 @@
-import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
+import { useState, useEffect, useCallback, type ReactNode } from "react";
 import { api } from "../services/api";
+import { AuthContext, type User } from "./auth";
 
-type User = {
-    id: string;
-    userName: string;
-    fullName: string;
-    profileImage: string;
-    email: string;
-};
+const TOKEN_KEY = "token";
+const USER_KEY = "user";
 
-interface AuthContextType {
-    user: User | null;
-    loading: boolean;
-    login: (token: string, user: User) => void;
-    logout: () => void;
+function clearStoredSession() {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
 }
-
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
     const [loading, setLoading] = useState(true);
 
+    const logout = useCallback(() => {
+        clearStoredSession();
+        setUser(null);
+    }, []);
+
+    const login = useCallback((token: string, userData: User) => {
+        localStorage.setItem(TOKEN_KEY, token);
+        localStorage.setItem(USER_KEY, JSON.stringify(userData));
+        setUser(userData);
+    }, []);
+
     useEffect(() => {
         const initAuth = async () => {
-            const token = localStorage.getItem("token");
-            const storedUser = localStorage.getItem("user");
+            const token = localStorage.getItem(TOKEN_KEY);
+            const storedUser = localStorage.getItem(USER_KEY);
 
             if (token && storedUser) {
                 setUser(JSON.parse(storedUser));
@@ -33,46 +36,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
             if (token) {
                 try {
+                    // Re-validate the stored token; an expired or revoked token clears the session.
                     const response = await api.get("/account/me");
                     if (response.data.isSuccess) {
                         setUser(response.data.data);
-                        localStorage.setItem("user", JSON.stringify(response.data.data));
+                        localStorage.setItem(USER_KEY, JSON.stringify(response.data.data));
                     } else {
-                        handleLogout();
+                        logout();
                     }
-                } catch (error) {
-                    handleLogout();
+                } catch {
+                    logout();
                 }
             }
             setLoading(false);
         };
 
         initAuth();
-    }, []);
-
-    const handleLogin = (token: string, userData: User) => {
-        localStorage.setItem("token", token);
-        localStorage.setItem("user", JSON.stringify(userData));
-        setUser(userData);
-    };
-
-    const handleLogout = () => {
-        localStorage.removeItem("token");
-        localStorage.removeItem("user");
-        setUser(null);
-    };
+    }, [logout]);
 
     return (
-        <AuthContext.Provider value={{ user, loading, login: handleLogin, logout: handleLogout }}>
+        <AuthContext.Provider value={{ user, loading, login, logout }}>
             {children}
         </AuthContext.Provider>
     );
-}
-
-export function useAuth() {
-    const context = useContext(AuthContext);
-    if (!context) {
-        throw new Error("useAuth must be used within an AuthProvider");
-    }
-    return context;
 }
