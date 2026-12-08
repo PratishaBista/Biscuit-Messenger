@@ -1,25 +1,16 @@
-using System;
-
 namespace API.Common;
 
-public class Response<T>
+/// <summary>Envelope for every REST response: { isSuccess, data, error, message }.</summary>
+public sealed class Response<T>
 {
-    public bool IsSuccess { get; set; }
+    public bool IsSuccess { get; init; }
+    public T? Data { get; init; }
+    public string? Error { get; init; }
+    public string? Message { get; init; }
 
-    public T Data { get; set; }
-    public string? Error { get; set; }
+    public static Response<T> Success(T data, string? message = null) =>
+        new() { IsSuccess = true, Data = data, Message = message };
 
-    public string? Message { get; set; }
-
-
-    public Response(bool isSuccess, T data, string? error, string? message)
-    {
-        IsSuccess = isSuccess;
-        Data = data;
-        Error = error;
-        Message = message;
-    }
-
-    public static Response<T> Success(T data, string? message = " ") => new(true, data, null, message);
-    public static Response<T> Failure(string error) => new(false, default!, error, null);
+    public static Response<T> Failure(string error) =>
+        new() { IsSuccess = false, Error = error };
 }

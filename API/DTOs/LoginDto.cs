@@ -1,10 +1,4 @@
-using System;
-
 namespace API.DTOs;
 
-public class LoginDto
-{
-    public string Email { get; set; } = string.Empty;
-    public string Password { get; set; } = string.Empty;
-
-}
+/// <summary>Login request. <see cref="Identifier"/> may be an email address or a username.</summary>
+public sealed record LoginDto(string Identifier, string Password);

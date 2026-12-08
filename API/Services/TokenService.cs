@@ -1,53 +1,40 @@
-using System;
-using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Security.Cryptography.X509Certificates;
-using System.Text;
+using API.Configuration;
+using API.Models;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
 namespace API.Services;
 
-public class TokenService
+public sealed class TokenService(IOptions<JwtOptions> options, TimeProvider time)
 {
-    private readonly IConfiguration _config;
+    private readonly JwtOptions _jwt = options.Value;
+    private readonly JsonWebTokenHandler _handler = new();
 
-    public TokenService(IConfiguration config)
+    public string GenerateToken(AppUser user)
     {
-        _config = config;
-    }
+        var now = time.GetUtcNow().UtcDateTime;
 
-    public string GenerateToken(string userId, string userName)
-    {
-        var tokenHandler = new JwtSecurityTokenHandler();
-#pragma warning disable CA2208 // Instantiate argument exceptions correctly
-        var keyString = _config["JWTSettings:SecretKey"]
-        ?? throw new ArgumentNullException("JWT Secret Key is not configured");
-#pragma warning restore CA2208 // Instantiate argument exceptions correctly
-        Console.WriteLine($"Actual key being used: {keyString}");
-
-        if (Encoding.UTF8.GetByteCount(keyString) < 32)
+        var descriptor = new SecurityTokenDescriptor
         {
-            throw new ArgumentException("JWT secret key must be at least 256 bits (32 characters)");
-        }
-
-        var key = Encoding.ASCII.GetBytes(keyString);
-        var claims = new List<Claim>
-        {
-            new(ClaimTypes.NameIdentifier, userId),
-            new (ClaimTypes.Name, userName),
+            // "sub" and "unique_name" are mapped by the JwtBearer handler to
+            // ClaimTypes.NameIdentifier and ClaimTypes.Name on the way in.
+            Subject = new ClaimsIdentity(
+            [
+                new Claim(JwtRegisteredClaimNames.Sub, user.Id),
+                new Claim(JwtRegisteredClaimNames.UniqueName, user.UserName!),
+                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            ]),
+            Issuer = _jwt.Issuer,
+            Audience = _jwt.Audience,
+            IssuedAt = now,
+            NotBefore = now,
+            Expires = now.AddMinutes(_jwt.ExpiryMinutes),
+            SigningCredentials = new SigningCredentials(
+                new SymmetricSecurityKey(_jwt.GetSigningKeyBytes()), SecurityAlgorithms.HmacSha256),
         };
 
-        var tokenDescriptor = new SecurityTokenDescriptor
-        {
-            Subject = new ClaimsIdentity(claims),
-            Expires = DateTime.UtcNow.AddDays(1),
-            SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256)
-        };
-
-        var token = tokenHandler.CreateToken(tokenDescriptor);
-        return tokenHandler.WriteToken(token);
+        return _handler.CreateToken(descriptor);
     }
-
-
-
 }
