@@ -1,4 +1,4 @@
-import { useAuth } from "../../context/AuthContext";
+import { useAuth } from "../../context/auth";
 import { UserAvatar } from "../../components/ui/UserAvatar";
 import { Layout } from "../../layout/Layout";
 

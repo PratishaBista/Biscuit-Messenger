@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import Login from "./pages/auth/Login";
 import Register from "./pages/auth/Register";
 import Chat from "./pages/chat/Chat";
-import { AuthProvider, useAuth } from "./context/AuthContext";
+import { AuthProvider } from "./context/AuthContext";
+import { useAuth } from "./context/auth";
 
 function PrivateRoute({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
