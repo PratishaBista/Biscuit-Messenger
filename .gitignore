@@ -43,3 +43,36 @@ ehthumbs.db
 *.njsproj
 
 misc/
+
+docs/
+checklist.md
+vault/*.local.md
+
+# Secrets / environment 
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+secrets.json
+*.pfx
+*.pem
+*.key
+
+# Runtime data
+API/wwwroot/uploads/
+API/uploads/
+*.db
+*.db-shm
+*.db-wal
+
+# Test / coverage output
+**/TestResults/
+**/coverage/
+*.coverage
+*.trx
+client/playwright-report/
+client/test-results/
+
+.claude/settings.local.json
