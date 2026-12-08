@@ -1,96 +1,152 @@
-using System;
+using System.Text.RegularExpressions;
 using API.Common;
 using API.DTOs;
 using API.Extensions;
 using API.Models;
 using API.Services;
+using API.Services.Storage;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace API.Endpoints;
 
-public static class AccountEndpoint
+public static partial class AccountEndpoint
 {
+    public const string AuthRateLimitPolicy = "auth";
+
+    // Same message for "no such user" and "wrong password", so the endpoint can't be used to discover accounts.
+    private const string InvalidCredentials = "Invalid username/email or password.";
+
+    [GeneratedRegex("^[a-zA-Z0-9._-]{3,30}$")]
+    private static partial Regex UserNamePattern();
+
     public static RouteGroupBuilder MapAccountEndpoint(this WebApplication app)
     {
         var group = app.MapGroup("/api/account").WithTags("account");
 
-        group.MapPost("/register", async (HttpContext context, UserManager<AppUser>
-        userManager, [FromForm] string fullname, [FromForm] string email,
-        [FromForm] string password, [FromForm] string username, [FromForm] IFormFile? profileImage) =>
-        {
-            var userFromDb = await userManager.FindByEmailAsync(email);
-            if (userFromDb is not null)
-            {
-                return Results.BadRequest(Response<string>.Failure("User with this email already exists"));
-            }
+        group.MapPost("/register", Register)
+            .DisableAntiforgery() // JWT bearer auth, no cookies → no CSRF exposure on this endpoint.
+            .WithMetadata(new RequestSizeLimitAttribute(3 * 1024 * 1024)) // 2 MB image + form fields
+            .RequireRateLimiting(AuthRateLimitPolicy);
 
-            var userByUsername = await userManager.FindByNameAsync(username);
-            if (userByUsername is not null)
-            {
-                return Results.BadRequest(Response<string>.Failure("Username is already taken"));
-            }
+        group.MapPost("/login", Login)
+            .RequireRateLimiting(AuthRateLimitPolicy);
 
-            string? picture = null;
-            if (profileImage is not null)
-            {
-                var filename = await FileUpload.Upload(profileImage);
-                picture = $"{context.Request.Scheme}://{context.Request.Host}/uploads/{filename}";
-            }
-
-            var user = new AppUser
-            {
-                Email = email,
-                FullName = fullname,
-                UserName = username,
-                ProfileImage = picture ?? "" // Empty or null indicates default avatar
-            };
-
-            var result = await userManager.CreateAsync(user, password);
-
-            if (!result.Succeeded)
-            {
-                return Results.BadRequest(Response<string>.Failure(result.Errors.Select(x => x.Description).FirstOrDefault()!));
-            }
-
-            return Results.Ok(Response<string>.Success("", "User created successfully."));
-        }).DisableAntiforgery();
-
-        group.MapPost("/login", async (UserManager<AppUser> userManager,
-        TokenService tokenService, LoginDto dto) =>
-        {
-            if (dto is null)
-            {
-                return Results.BadRequest(Response<string>.Failure("Invalid login details"));
-            }
-
-            // check if email or username
-            var user = await userManager.FindByEmailAsync(dto.Email) ?? await userManager.FindByNameAsync(dto.Email);
-            
-            if (user is null)
-            {
-                return Results.BadRequest(Response<string>.Failure("User not found"));
-            }
-
-            var result = await userManager.CheckPasswordAsync(user!, dto.Password);
-
-            if (!result)
-            {
-                return Results.BadRequest(Response<string>.Failure("Invalid password"));
-            }
-
-            var token = tokenService.GenerateToken(user.Id, user.UserName!);
-            return Results.Ok(Response<string>.Success(token, "Login successful"));
-        });
-
-        group.MapGet("/me", async (HttpContext context, UserManager<AppUser> UserManager) =>
-        {
-            var currentLoggedInUserId = context.User.GetUserId()!;
-            var currentLoggedInUser = await UserManager.Users.SingleOrDefaultAsync(x => x.Id == currentLoggedInUserId.ToString());
-            return Results.Ok(Response<AppUser>.Success(currentLoggedInUser!, "User found successfully"));
-        }).RequireAuthorization();
+        group.MapGet("/me", Me)
+            .RequireAuthorization();
 
         return group;
     }
+
+    private static async Task<IResult> Register(
+        HttpContext http,
+        UserManager<AppUser> userManager,
+        IFileStorage storage,
+        ILoggerFactory loggerFactory,
+        [FromForm] string fullName,
+        [FromForm] string email,
+        [FromForm] string password,
+        [FromForm] string username,
+        IFormFile? profileImage)
+    {
+        var logger = loggerFactory.CreateLogger(nameof(AccountEndpoint));
+        fullName = fullName?.Trim() ?? string.Empty;
+        username = username?.Trim() ?? string.Empty;
+        email = email?.Trim() ?? string.Empty;
+
+        if (fullName.Length is < 2 or > 100)
+            return Results.BadRequest(Response<string>.Failure("Full name must be between 2 and 100 characters."));
+
+        if (!UserNamePattern().IsMatch(username))
+            return Results.BadRequest(Response<string>.Failure("Username must be 3–30 characters: letters, digits, '.', '_' or '-'."));
+
+        if (await userManager.FindByEmailAsync(email) is not null)
+            return Results.BadRequest(Response<string>.Failure("User with this email already exists."));
+
+        if (await userManager.FindByNameAsync(username) is not null)
+            return Results.BadRequest(Response<string>.Failure("Username is already taken."));
+
+        string? picturePath = null;
+        if (profileImage is not null)
+        {
+            if (profileImage.Length == 0 || profileImage.Length > ImageUpload.MaxBytes)
+                return Results.BadRequest(Response<string>.Failure("Profile image must be between 1 byte and 2 MB."));
+
+            await using var stream = profileImage.OpenReadStream();
+            var extension = await ImageUpload.DetectExtensionAsync(stream, http.RequestAborted);
+            if (extension is null)
+                return Results.BadRequest(Response<string>.Failure("Profile image must be a JPEG, PNG or WebP file."));
+
+            picturePath = await storage.SaveAsync(stream, extension, http.RequestAborted);
+        }
+
+        var user = new AppUser
+        {
+            Email = email,
+            FullName = fullName,
+            UserName = username,
+            ProfileImage = picturePath,
+        };
+
+        // Identity validates email format/uniqueness and the password policy.
+        var result = await userManager.CreateAsync(user, password ?? string.Empty);
+        if (!result.Succeeded)
+        {
+            return Results.BadRequest(Response<string>.Failure(string.Join(" ", result.Errors.Select(e => e.Description))));
+        }
+
+        logger.LogInformation("User {UserId} registered", user.Id);
+        return Results.Ok(Response<string>.Success(string.Empty, "User created successfully."));
+    }
+
+    private static async Task<IResult> Login(
+        LoginDto dto,
+        UserManager<AppUser> userManager,
+        TokenService tokenService,
+        ILoggerFactory loggerFactory)
+    {
+        var logger = loggerFactory.CreateLogger(nameof(AccountEndpoint));
+
+        if (string.IsNullOrWhiteSpace(dto.Identifier) || string.IsNullOrEmpty(dto.Password))
+            return Results.BadRequest(Response<string>.Failure(InvalidCredentials));
+
+        var identifier = dto.Identifier.Trim();
+        var user = await userManager.FindByEmailAsync(identifier) ?? await userManager.FindByNameAsync(identifier);
+        if (user is null)
+        {
+            logger.LogInformation("Login failed: unknown identifier");
+            return Unauthorized(InvalidCredentials);
+        }
+
+        if (await userManager.IsLockedOutAsync(user))
+        {
+            logger.LogWarning("Login rejected: user {UserId} is locked out", user.Id);
+            return Unauthorized("Too many failed attempts. Try again later.");
+        }
+
+        if (!await userManager.CheckPasswordAsync(user, dto.Password))
+        {
+            await userManager.AccessFailedAsync(user); // counts towards lockout
+            logger.LogInformation("Login failed: bad password for user {UserId}", user.Id);
+            return Unauthorized(InvalidCredentials);
+        }
+
+        await userManager.ResetAccessFailedCountAsync(user);
+        return Results.Ok(Response<string>.Success(tokenService.GenerateToken(user), "Login successful"));
+    }
+
+    private static async Task<IResult> Me(HttpContext http, UserManager<AppUser> userManager)
+    {
+        var user = await userManager.FindByIdAsync(http.User.GetUserId());
+        if (user is null)
+        {
+            // Valid token, but the account no longer exists.
+            return Unauthorized("Account not found.");
+        }
+
+        return Results.Ok(Response<UserDto>.Success(UserDto.From(user, http.Request.GetPublicBaseUrl())));
+    }
+
+    private static IResult Unauthorized(string error) =>
+        Results.Json(Response<string>.Failure(error), statusCode: StatusCodes.Status401Unauthorized);
 }

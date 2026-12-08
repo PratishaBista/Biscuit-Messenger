@@ -32,7 +32,7 @@ export default function Login() {
         try {
             setError("");
             const response = await api.post("/account/login", {
-                email: data.identifier,
+                identifier: data.identifier,
                 password: data.password
             });
 

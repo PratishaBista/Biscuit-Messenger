@@ -1,14 +1,4 @@
-using System;
-
 namespace API.DTOs;
 
-public class MessageRequestDto
-{
-    public int Id { get; set; }
-    public string? SenderId { get; set; }
-    public string? ReceiverId { get; set; }
-    public string? Content { get; set; }
-    public bool IsRead { get; set; }
-    public DateTime CreatedDate { get; set; }
-
-}
+/// <summary>What a client may send. Sender, timestamps and read state are always set by the server.</summary>
+public sealed record MessageRequestDto(string ReceiverId, string Content);

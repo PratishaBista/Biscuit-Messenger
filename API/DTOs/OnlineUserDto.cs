@@ -1,16 +1,4 @@
-using System;
-
 namespace API.DTOs;
 
-public class OnlineUserDto
-{
-
-    public string? Id { get; set; }
-    public string? ConnectionId { get; set; }
-    public string? UserName { get; set; }
-    public string? FullName { get; set; }
-    public string? ProfilePicture { get; set; }
-    public bool IsOnline { get; set; }
-    public int UnreadCount { get; set; }
-
-}
+/// <summary>A contact as seen by one specific user (the unread count is relative to the requesting user).</summary>
+public sealed record OnlineUserDto(string Id, string UserName, string? FullName, string? ProfilePicture, bool IsOnline, int UnreadCount);
