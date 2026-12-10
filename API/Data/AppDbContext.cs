@@ -26,8 +26,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             message.HasOne(m => m.Sender).WithMany().HasForeignKey(m => m.SenderId).OnDelete(DeleteBehavior.Restrict);
             message.HasOne(m => m.Receiver).WithMany().HasForeignKey(m => m.ReceiverId).OnDelete(DeleteBehavior.Restrict);
 
-            // Conversation history lookups (both directions of a pair, newest first).
-            message.HasIndex(m => new { m.SenderId, m.ReceiverId, m.CreatedDate });
+            // Conversation history: keyset pagination over (CreatedDate, Id) within each direction of a pair (ADR-0005).
+            message.HasIndex(m => new { m.SenderId, m.ReceiverId, m.CreatedDate, m.Id });
+
+            // Idempotent sends: one stored message per client-generated id and sender.
+            // The default only backfills rows that existed before the column; new rows always carry the client's id.
+            message.Property(m => m.ClientMessageId).HasDefaultValueSql("gen_random_uuid()");
+            message.HasIndex(m => new { m.SenderId, m.ClientMessageId }).IsUnique();
             // Unread counts per recipient.
             message.HasIndex(m => new { m.ReceiverId, m.IsRead });
         });
