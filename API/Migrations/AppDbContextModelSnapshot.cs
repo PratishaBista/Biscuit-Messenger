@@ -102,6 +102,11 @@ namespace API.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<Guid>("ClientMessageId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
                     b.Property<string>("Content")
                         .IsRequired()
                         .HasMaxLength(4000)
@@ -125,7 +130,10 @@ namespace API.Migrations
 
                     b.HasIndex("ReceiverId", "IsRead");
 
-                    b.HasIndex("SenderId", "ReceiverId", "CreatedDate");
+                    b.HasIndex("SenderId", "ClientMessageId")
+                        .IsUnique();
+
+                    b.HasIndex("SenderId", "ReceiverId", "CreatedDate", "Id");
 
                     b.ToTable("Messages");
                 });
