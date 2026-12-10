@@ -1,0 +1,48 @@
+/** Shapes exchanged with ChatHub (camelCase JSON). Keep in sync with API/DTOs. */
+
+export interface Contact {
+    id: string;
+    userName: string;
+    fullName: string | null;
+    profilePicture: string | null;
+    isOnline: boolean;
+    /** Messages from this contact that the current user hasn't read. */
+    unreadCount: number;
+}
+
+export interface ServerMessage {
+    id: number;
+    clientMessageId: string;
+    senderId: string;
+    receiverId: string;
+    content: string;
+    /** ISO-8601, UTC. */
+    createdDate: string;
+    isRead: boolean;
+}
+
+export interface MessagePage {
+    /** Oldest → newest. */
+    items: ServerMessage[];
+    /** Opaque cursor for the next page of older messages; null when there are none. */
+    nextCursor: string | null;
+}
+
+/**
+ * sending: not yet acknowledged by the server (in flight, or queued while offline).
+ * sent: stored by the server.
+ * failed: the server rejected it; the user can retry.
+ */
+export type DeliveryStatus = "sending" | "sent" | "failed";
+
+/** A message as the UI holds it: a server message, or an optimistic local copy (id null) awaiting acknowledgement. */
+export interface ChatMessage extends Omit<ServerMessage, "id"> {
+    id: number | null;
+    status: DeliveryStatus;
+    error?: string;
+}
+
+export type ConnectionStatus = "connecting" | "connected" | "reconnecting" | "disconnected";
+
+/** Mirrors Message.MaxContentLength on the server. */
+export const MAX_MESSAGE_LENGTH = 4000;
