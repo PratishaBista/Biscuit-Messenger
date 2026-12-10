@@ -1,3 +1,4 @@
+using API.Common;
 using API.Data;
 using API.DTOs;
 using API.Extensions;
@@ -24,9 +25,9 @@ namespace API.Hubs;
 ///   UserTyping(userId)            that user is typing to you
 /// </summary>
 [Authorize]
-public class ChatHub(AppDbContext db, IPresenceTracker presence, ILogger<ChatHub> logger) : Hub
+public class ChatHub(AppDbContext db, IPresenceTracker presence, TimeProvider clock, ILogger<ChatHub> logger) : Hub
 {
-    public const int PageSize = 20;
+    public const int PageSize = 30;
 
     private string CurrentUserId => Context.User!.GetUserId();
 
@@ -104,25 +105,54 @@ public class ChatHub(AppDbContext db, IPresenceTracker presence, ILogger<ChatHub
     }
 
     /// <summary>
-    /// One page (oldest → newest) of the conversation between the caller and <paramref name="otherUserId"/>,
-    /// and marks the caller's received messages in that conversation as read.
-    /// Only the caller's own conversations can be read: every query is filtered by the caller's id.
+    /// One page (oldest → newest) of the conversation between the caller and <paramref name="otherUserId"/>.
+    /// Pass <paramref name="before"/> = null for the newest page, then the returned <c>NextCursor</c> for older
+    /// pages (keyset pagination, ADR-0005). Only the caller's own conversations can be read: every query is
+    /// filtered by the caller's id. Reading does not mark anything read; see <see cref="MarkConversationRead"/>.
     /// </summary>
-    public async Task<IReadOnlyList<MessageResponseDto>> LoadMessages(string otherUserId, int pageNumber = 1)
+    public async Task<MessagePageDto> LoadMessages(string otherUserId, string? before)
     {
         var me = CurrentUserId;
-        pageNumber = Math.Max(1, pageNumber);
+        if (string.IsNullOrEmpty(otherUserId) || otherUserId == me)
+            throw new HubException("Invalid conversation.");
 
-        var page = await db.Messages
+        var query = db.Messages
             .AsNoTracking()
-            .Where(m => (m.SenderId == me && m.ReceiverId == otherUserId) || (m.SenderId == otherUserId && m.ReceiverId == me))
+            .Where(m => (m.SenderId == me && m.ReceiverId == otherUserId) || (m.SenderId == otherUserId && m.ReceiverId == me));
+
+        if (before is not null)
+        {
+            if (!MessageCursor.TryDecode(before, out var cursor))
+                throw new HubException("Invalid cursor.");
+
+            query = query.Where(m => m.CreatedDate < cursor.CreatedDate || (m.CreatedDate == cursor.CreatedDate && m.Id < cursor.Id));
+        }
+
+        // One extra row tells us whether an older page exists without a COUNT query.
+        var rows = await query
             .OrderByDescending(m => m.CreatedDate).ThenByDescending(m => m.Id)
-            .Skip((pageNumber - 1) * PageSize)
-            .Take(PageSize)
-            .Select(m => new MessageResponseDto(m.Id, m.SenderId, m.ReceiverId, m.Content, m.CreatedDate, m.IsRead))
+            .Take(PageSize + 1)
+            .Select(m => new MessageResponseDto(m.Id, m.ClientMessageId, m.SenderId, m.ReceiverId, m.Content, m.CreatedDate, m.IsRead))
             .ToListAsync();
 
-        page.Reverse();
+        var hasMore = rows.Count > PageSize;
+        if (hasMore) rows.RemoveAt(PageSize);
+
+        var nextCursor = hasMore ? new MessageCursor(rows[^1].CreatedDate, rows[^1].Id).Encode() : null;
+        rows.Reverse();
+
+        return new MessagePageDto(rows, nextCursor);
+    }
+
+    /// <summary>
+    /// Marks everything <paramref name="otherUserId"/> sent the caller as read. Clients call this while the
+    /// conversation is open and visible. Sends <c>MessagesRead</c> to both users: a read receipt for the
+    /// sender, and an unread-badge reset for the caller's other tabs.
+    /// </summary>
+    public async Task MarkConversationRead(string otherUserId)
+    {
+        var me = CurrentUserId;
+        if (string.IsNullOrEmpty(otherUserId) || otherUserId == me) return;
 
         var marked = await db.Messages
             .Where(m => m.SenderId == otherUserId && m.ReceiverId == me && !m.IsRead)
@@ -130,44 +160,57 @@ public class ChatHub(AppDbContext db, IPresenceTracker presence, ILogger<ChatHub
 
         if (marked > 0)
         {
-            // Read receipt for the sender; also clears the unread badge in the reader's other tabs.
             await Clients.Users(otherUserId, me).SendAsync("MessagesRead", me, otherUserId);
         }
-
-        return page;
     }
 
-    /// <summary>Persists a message, then delivers it. Returns the stored message so the sending tab can reconcile.</summary>
+    /// <summary>
+    /// Persists a message, then delivers it. Returns the stored message so the sending tab can reconcile its
+    /// optimistic copy. Idempotent per <see cref="MessageRequestDto.ClientMessageId"/>: a retry of a send that
+    /// already succeeded returns the stored message and does not deliver it again.
+    /// </summary>
     public async Task<MessageResponseDto> SendMessage(MessageRequestDto request)
     {
         var me = CurrentUserId;
         var content = request.Content?.Trim() ?? string.Empty;
 
+        if (request.ClientMessageId == Guid.Empty)
+            throw new HubException("Message id is required.");
         if (content.Length == 0)
             throw new HubException("Message cannot be empty.");
         if (content.Length > Message.MaxContentLength)
             throw new HubException($"Message cannot exceed {Message.MaxContentLength} characters.");
         if (string.IsNullOrEmpty(request.ReceiverId) || request.ReceiverId == me)
             throw new HubException("Invalid recipient.");
+
+        var existing = await FindSentMessage(me, request.ClientMessageId);
+        if (existing is not null)
+            return AcknowledgeDuplicate(existing, request);
+
         if (!await db.Users.AnyAsync(u => u.Id == request.ReceiverId))
             throw new HubException("Recipient not found.");
 
-        var message = new Message
+        var createdDate = TruncateToMicroseconds(clock.GetUtcNow().UtcDateTime);
+
+        // Persist before notifying anyone. ON CONFLICT makes a concurrent retry of the same send (e.g. on a new
+        // connection after a reconnect, while the first is still saving) a normal outcome, not a logged exception.
+        var inserted = await db.Database.SqlQuery<int>($"""
+            INSERT INTO "Messages" ("ClientMessageId", "SenderId", "ReceiverId", "Content", "CreatedDate", "IsRead")
+            VALUES ({request.ClientMessageId}, {me}, {request.ReceiverId}, {content}, {createdDate}, FALSE)
+            ON CONFLICT ("SenderId", "ClientMessageId") DO NOTHING
+            RETURNING "Id" AS "Value"
+            """).ToListAsync();
+
+        if (inserted.Count == 0)
         {
-            SenderId = me,
-            ReceiverId = request.ReceiverId,
-            Content = content,
-            CreatedDate = DateTime.UtcNow,
-            IsRead = false,
-        };
+            existing = await FindSentMessage(me, request.ClientMessageId);
+            return AcknowledgeDuplicate(existing!, request);
+        }
 
-        db.Messages.Add(message);
-        await db.SaveChangesAsync(); // persist before notifying anyone
-
-        var dto = MessageResponseDto.From(message);
+        var dto = new MessageResponseDto(inserted[0], request.ClientMessageId, me, request.ReceiverId, content, createdDate, IsRead: false);
         await Clients.Users(request.ReceiverId, me).SendAsync("ReceiveNewMessage", dto);
 
-        logger.LogDebug("Message {MessageId} from {SenderId} to {ReceiverId} delivered", message.Id, me, request.ReceiverId);
+        logger.LogDebug("Message {MessageId} from {SenderId} to {ReceiverId} delivered", dto.Id, me, request.ReceiverId);
         return dto;
     }
 
@@ -178,4 +221,26 @@ public class ChatHub(AppDbContext db, IPresenceTracker presence, ILogger<ChatHub
 
         await Clients.User(recipientUserId).SendAsync("UserTyping", me);
     }
+
+    private Task<MessageResponseDto?> FindSentMessage(string senderId, Guid clientMessageId) =>
+        db.Messages
+            .AsNoTracking()
+            .Where(m => m.SenderId == senderId && m.ClientMessageId == clientMessageId)
+            .Select(m => new MessageResponseDto(m.Id, m.ClientMessageId, m.SenderId, m.ReceiverId, m.Content, m.CreatedDate, m.IsRead))
+            .FirstOrDefaultAsync();
+
+    private MessageResponseDto AcknowledgeDuplicate(MessageResponseDto stored, MessageRequestDto request)
+    {
+        // The same id reused for a different conversation is a client bug, not a retry.
+        if (stored.ReceiverId != request.ReceiverId)
+            throw new HubException("Message id already used.");
+
+        logger.LogDebug("Duplicate send of message {MessageId} by {SenderId} acknowledged", stored.Id, stored.SenderId);
+        return stored;
+    }
+
+    // timestamptz stores microseconds. Truncating up front means the timestamp returned to clients now is
+    // identical to the one read back later, so ordering and cursors agree.
+    private static DateTime TruncateToMicroseconds(DateTime value) =>
+        new(value.Ticks - value.Ticks % 10, DateTimeKind.Utc);
 }

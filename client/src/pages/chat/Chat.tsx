@@ -1,38 +1,62 @@
 import { useAuth } from "../../context/auth";
+import { useChat } from "../../context/chat";
+import { ChatProvider } from "../../context/ChatContext";
 import { UserAvatar } from "../../components/ui/UserAvatar";
+import { ConnectionIndicator } from "../../components/chat/ConnectionIndicator";
+import { ContactList } from "../../components/chat/ContactList";
+import { Conversation } from "../../components/chat/Conversation";
 import { Layout } from "../../layout/Layout";
+import { cn } from "../../lib/utils";
 
 export default function Chat() {
+    return (
+        <Layout fill>
+            <ChatProvider>
+                <ChatScreen />
+            </ChatProvider>
+        </Layout>
+    );
+}
+
+function ChatScreen() {
     const { user, logout } = useAuth();
+    const { state, activeContact } = useChat();
 
     return (
-        <Layout>
-            <div className="flex flex-col h-[70vh] text-text-main font-pixel">
-                <header className="bevel-inset p-4 flex justify-between items-center mb-6">
-                    <div className="flex items-center gap-4">
-                        <UserAvatar name={user?.userName || "User"} src={user?.profileImage} size={48} />
-                        <div>
-                            <p className="font-small-pixel font-bold text-sm uppercase">{user?.fullName}</p>
-                            <p className="text-sm text-text-muted mt-1">ID: {user?.userName}</p>
-                        </div>
+        <div className="flex flex-col gap-2 h-full text-text-main font-pixel">
+            <header className="bevel-inset flex items-center justify-between gap-3 px-3 py-2 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                    <UserAvatar name={user?.userName || "User"} src={user?.profileImage} size={36} />
+                    <div className="min-w-0 leading-tight">
+                        <p className="truncate font-small-pixel font-bold text-xs uppercase">{user?.fullName || user?.userName}</p>
+                        <p className="truncate text-base text-text-muted">@{user?.userName}</p>
                     </div>
-                    <button
-                        onClick={logout}
-                        className="btn px-4 py-2"
-                    >
-                        [ LOGOUT ]
-                    </button>
-                </header>
-
-                <div className="flex-1 bevel-inset p-8 flex flex-col items-center justify-center text-center bg-white">
-                    <h1 className="text-xl mb-6">COMMAND_WELCOME.EXE</h1>
-                    <p className="text-lg max-w-md">
-                        System status: <span className="text-success font-bold">ONLINE</span><br />
-                        Current user: <span className="bg-brand px-1">@{user?.userName}</span><br /><br />
-                        The communication channel is being established. Please standby for incoming traffic.
-                    </p>
                 </div>
+                <div className="flex items-center gap-3 shrink-0">
+                    <ConnectionIndicator status={state.connection} />
+                    <button type="button" onClick={logout} className="btn px-3 py-1.5">
+                        [ Logout ]
+                    </button>
+                </div>
+            </header>
+
+            {/* Two panes on desktop; on small screens, the list or the open conversation. */}
+            <div className="flex flex-1 min-h-0 gap-2">
+                <ContactList className={cn("w-full md:w-72 md:shrink-0 md:flex", activeContact ? "hidden" : "flex")} />
+
+                <section className={cn("flex-1 min-w-0 min-h-0", activeContact ? "flex" : "hidden md:flex")}>
+                    {activeContact ? (
+                        <Conversation contact={activeContact} />
+                    ) : (
+                        <div className="bevel-inset flex-1 flex flex-col items-center justify-center gap-4 p-8 text-center">
+                            <h1 className="text-xl">SELECT_A_CONTACT</h1>
+                            <p className="text-text-muted max-w-sm">
+                                Pick someone from the list to open a conversation. Green means they're online right now.
+                            </p>
+                        </div>
+                    )}
+                </section>
             </div>
-        </Layout>
+        </div>
     );
 }
