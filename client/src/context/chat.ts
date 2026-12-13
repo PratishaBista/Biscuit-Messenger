@@ -2,7 +2,21 @@ import { createContext, useContext } from "react";
 import type { ChatMessage, Contact } from "../types/chat";
 import type { ChatState } from "./chatReducer";
 
+/** Server → client events the call feature listens to. */
+export const CALL_EVENTS = ["IncomingCall", "CallAccepted", "CallEnded", "ReceiveOffer", "ReceiveAnswer", "ReceiveIceCandidate"] as const;
+export type CallEvent = (typeof CALL_EVENTS)[number];
+export type CallEventListener = (event: CallEvent, args: unknown[]) => void;
+
+/** The shared hub connection, for features built on top of chat (calls). */
+export interface HubApi {
+    /** Rejects if not connected. */
+    invoke: <T = void>(method: string, ...args: unknown[]) => Promise<T>;
+    /** Listen to CALL_EVENTS. Returns an unsubscribe function. */
+    subscribe: (listener: CallEventListener) => () => void;
+}
+
 export interface ChatContextType {
+    hub: HubApi;
     state: ChatState;
     activeContact: Contact | null;
     /** Open a conversation (null closes it, e.g. "back" on mobile). */
