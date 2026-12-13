@@ -1,6 +1,8 @@
 import { useAuth } from "../../context/auth";
 import { useChat } from "../../context/chat";
 import { ChatProvider } from "../../context/ChatContext";
+import { CallProvider } from "../../context/CallContext";
+import { CallOverlay } from "../../components/call/CallOverlay";
 import { UserAvatar } from "../../components/ui/UserAvatar";
 import { ConnectionIndicator } from "../../components/chat/ConnectionIndicator";
 import { ContactList } from "../../components/chat/ContactList";
@@ -12,7 +14,10 @@ export default function Chat() {
     return (
         <Layout fill>
             <ChatProvider>
-                <ChatScreen />
+                <CallProvider>
+                    <ChatScreen />
+                    <CallOverlay />
+                </CallProvider>
             </ChatProvider>
         </Layout>
     );

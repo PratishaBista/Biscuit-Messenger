@@ -7,7 +7,7 @@ import { useDocumentVisible } from "../hooks/useDocumentVisible";
 import { newId } from "../lib/ids";
 import { MAX_MESSAGE_LENGTH, type ChatMessage, type Contact, type MessagePage, type ServerMessage } from "../types/chat";
 import { useAuth } from "./auth";
-import { ChatContext, type ChatContextType } from "./chat";
+import { CALL_EVENTS, ChatContext, type CallEventListener, type ChatContextType, type HubApi } from "./chat";
 import { chatReducer, createInitialState } from "./chatReducer";
 
 const TYPING_SEND_INTERVAL_MS = 2_500;
@@ -47,6 +47,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const olderInFlight = useRef(new Set<string>());
     const typingTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
     const lastTypingSentAt = useRef(0);
+    const callListeners = useRef(new Set<CallEventListener>());
 
     const getConnected = useCallback(() => {
         const connection = connectionRef.current;
@@ -156,6 +157,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
                 dispatch({ type: "typing", userId, isTyping: false });
             }, TYPING_DISPLAY_MS));
         });
+
+        for (const event of CALL_EVENTS) {
+            connection.on(event, (...args: unknown[]) => callListeners.current.forEach((listener) => listener(event, args)));
+        }
 
         connection.onreconnecting(() => dispatch({ type: "connection", status: "reconnecting" }));
         connection.onreconnected(() => {
@@ -288,12 +293,24 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         });
     }, [getConnected]);
 
+    const hub = useMemo<HubApi>(() => ({
+        invoke: <T,>(method: string, ...args: unknown[]) => {
+            const connection = getConnected();
+            return connection ? connection.invoke<T>(method, ...args) : Promise.reject(new Error("Not connected."));
+        },
+        subscribe: (listener) => {
+            callListeners.current.add(listener);
+            return () => callListeners.current.delete(listener);
+        },
+    }), [getConnected]);
+
     const activeContact = useMemo(
         () => state.contacts.find((c) => c.id === state.activeId) ?? null,
         [state.contacts, state.activeId],
     );
 
     const value = useMemo<ChatContextType>(() => ({
+        hub,
         state,
         activeContact,
         selectContact,
@@ -302,7 +319,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         sendMessage,
         retryMessage,
         notifyTyping,
-    }), [state, activeContact, selectContact, loadOlder, reloadActive, sendMessage, retryMessage, notifyTyping]);
+    }), [hub, state, activeContact, selectContact, loadOlder, reloadActive, sendMessage, retryMessage, notifyTyping]);
 
     return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }
