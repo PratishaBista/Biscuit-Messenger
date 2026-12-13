@@ -3,6 +3,7 @@ import { useChat } from "../../context/chat";
 import type { Conversation as ConversationState } from "../../context/chatReducer";
 import type { Contact } from "../../types/chat";
 import { UserAvatar } from "../ui/UserAvatar";
+import { CallButtons } from "../call/CallButtons";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { PresenceDot } from "./PresenceDot";
@@ -37,6 +38,7 @@ export function Conversation({ contact }: { contact: Contact }) {
                         {typing ? "typing..." : contact.isOnline ? "Online" : "Offline"} · @{contact.userName}
                     </p>
                 </div>
+                <CallButtons contact={contact} />
             </header>
 
             {!connected && (

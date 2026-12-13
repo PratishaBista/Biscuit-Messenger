@@ -16,4 +16,7 @@ public interface IPresenceTracker
     bool IsOnline(string userId);
 
     IReadOnlySet<string> GetOnlineUserIds();
+
+    /// <summary>The user's open connections (empty when offline).</summary>
+    IReadOnlyList<string> GetConnectionIds(string userId);
 }
