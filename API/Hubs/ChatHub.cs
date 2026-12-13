@@ -3,6 +3,7 @@ using API.Data;
 using API.DTOs;
 using API.Extensions;
 using API.Models;
+using API.Services.Calls;
 using API.Services.Presence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
@@ -23,9 +24,17 @@ namespace API.Hubs;
 ///   ReceiveNewMessage(message)    new message, sent to the recipient and to all of the sender's connections
 ///   MessagesRead(readerId, otherUserId)  readerId has read everything otherUserId sent them
 ///   UserTyping(userId)            that user is typing to you
+///
+/// Calls (WebRTC signaling) are in ChatHub.Calls.cs.
 /// </summary>
 [Authorize]
-public class ChatHub(AppDbContext db, IPresenceTracker presence, TimeProvider clock, ILogger<ChatHub> logger) : Hub
+public partial class ChatHub(
+    AppDbContext db,
+    IPresenceTracker presence,
+    ICallTracker calls,
+    IceServerProvider iceServers,
+    TimeProvider clock,
+    ILogger<ChatHub> logger) : Hub
 {
     public const int PageSize = 30;
 
@@ -63,7 +72,12 @@ public class ChatHub(AppDbContext db, IPresenceTracker presence, TimeProvider cl
     {
         var userId = CurrentUserId;
 
-        if (presence.UserDisconnected(userId, Context.ConnectionId))
+        var wentOffline = presence.UserDisconnected(userId, Context.ConnectionId);
+
+        // A call can't outlive the tab that carries its signaling.
+        await EndCallsForClosedConnection(userId, wentOffline);
+
+        if (wentOffline)
         {
             await Clients.Others.SendAsync("UserOffline", userId);
         }

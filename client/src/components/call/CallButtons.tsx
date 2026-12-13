@@ -1,0 +1,43 @@
+import { Phone, Video } from "lucide-react";
+import { useCall } from "../../context/call";
+import { isBusy } from "../../context/callReducer";
+import { useChat } from "../../context/chat";
+import type { Contact } from "../../types/chat";
+
+export function CallButtons({ contact }: { contact: Contact }) {
+    const { state } = useChat();
+    const { call, startCall } = useCall();
+
+    const unavailable =
+        state.connection !== "connected" ? "You're offline"
+        : isBusy(call.phase) ? "You're already in a call"
+        : !contact.isOnline ? `${contact.fullName || contact.userName} is offline`
+        : null;
+
+    const peer = { id: contact.id, userName: contact.userName, fullName: contact.fullName, profilePicture: contact.profilePicture };
+
+    return (
+        <div className="ml-auto flex items-center gap-2 shrink-0">
+            <button
+                type="button"
+                onClick={() => startCall(peer, "audio")}
+                disabled={unavailable !== null}
+                title={unavailable ?? "Voice call"}
+                aria-label="Voice call"
+                className="btn px-2 py-1.5 disabled:opacity-40"
+            >
+                <Phone size={16} aria-hidden />
+            </button>
+            <button
+                type="button"
+                onClick={() => startCall(peer, "video")}
+                disabled={unavailable !== null}
+                title={unavailable ?? "Video call"}
+                aria-label="Video call"
+                className="btn px-2 py-1.5 disabled:opacity-40"
+            >
+                <Video size={16} aria-hidden />
+            </button>
+        </div>
+    );
+}

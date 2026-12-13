@@ -6,6 +6,7 @@ using API.Endpoints;
 using API.Hubs;
 using API.Models;
 using API.Services;
+using API.Services.Calls;
 using API.Services.Presence;
 using API.Services.Storage;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -37,6 +38,12 @@ builder.Services.AddOptions<FrontendOptions>()
     .ValidateOnStart();
 
 builder.Services.AddOptions<StorageOptions>().Bind(config.GetSection(StorageOptions.SectionName));
+
+builder.Services.AddOptions<WebRtcOptions>()
+    .Bind(config.GetSection(WebRtcOptions.SectionName))
+    .ValidateDataAnnotations()
+    .Validate(WebRtcOptions.HasUsableTurnSecret, "WebRtc:TurnSecret must be set (env WebRtc__TurnSecret), at least 32 bytes, when WebRtc:TurnUrls is set.")
+    .ValidateOnStart();
 
 var connectionString = config.GetConnectionString("DefaultConnection");
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -139,6 +146,8 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddSingleton<IFileStorage, LocalFileStorage>();
 builder.Services.AddSingleton<IPresenceTracker, PresenceTracker>();
+builder.Services.AddSingleton<ICallTracker, CallTracker>();
+builder.Services.AddSingleton<IceServerProvider>();
 builder.Services.AddSingleton<HubRateLimitFilter>();
 
 builder.Services.AddSignalR(o => o.AddFilter<HubRateLimitFilter>());
