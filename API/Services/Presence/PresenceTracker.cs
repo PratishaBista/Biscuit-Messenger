@@ -59,4 +59,12 @@ public sealed class PresenceTracker : IPresenceTracker
             return _connections.Keys.ToHashSet();
         }
     }
+
+    public IReadOnlyList<string> GetConnectionIds(string userId)
+    {
+        lock (_lock)
+        {
+            return _connections.TryGetValue(userId, out var set) ? set.ToList() : [];
+        }
+    }
 }
