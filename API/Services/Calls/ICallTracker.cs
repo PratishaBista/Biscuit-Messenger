@@ -23,6 +23,12 @@ public interface ICallTracker
     /// <summary>Accepts a ringing call addressed to <paramref name="calleeId"/>. Null if it is gone, expired or already answered.</summary>
     CallSession? TryAccept(Guid callId, string calleeId, string connectionId);
 
+    /// <summary>
+    /// Declines a call that is still ringing for <paramref name="calleeId"/>. Null if it is gone or was already
+    /// answered, so a late decline in one tab can't hang up a call the user just answered in another.
+    /// </summary>
+    CallSession? TryReject(Guid callId, string calleeId);
+
     /// <summary>Removes the call if <paramref name="userId"/> takes part in it. Null if there was nothing to remove.</summary>
     CallSession? Remove(Guid callId, string userId);
 

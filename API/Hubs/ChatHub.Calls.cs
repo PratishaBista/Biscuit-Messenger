@@ -77,11 +77,18 @@ public partial class ChatHub
         logger.LogInformation("Call {CallId} accepted by {CalleeId}", call.Id, me);
     }
 
-    /// <summary>Declines a ringing call. Same as <see cref="EndCall"/>; named for readability on the client.</summary>
-    public Task RejectCall(Guid callId) => EndCall(callId);
+    /// <summary>
+    /// Declines a ringing call. Unlike <see cref="EndCall"/> it never touches an answered one: the user may have
+    /// answered in another tab a moment earlier.
+    /// </summary>
+    public async Task RejectCall(Guid callId)
+    {
+        var call = calls.TryReject(callId, CurrentUserId);
+        if (call is not null) await NotifyRejected(call);
+    }
 
     /// <summary>
-    /// Hangs up, cancels or declines, depending on the state. Idempotent: ending a call that is already gone does
+    /// Hangs up or cancels, depending on the state. Idempotent: ending a call that is already gone does
     /// nothing, because both sides often hang up at the same moment.
     /// </summary>
     public async Task EndCall(Guid callId)
@@ -100,8 +107,7 @@ public partial class ChatHub
         }
         else
         {
-            await Clients.Client(call.CallerConnectionId).SendAsync("CallEnded", call.Id, "rejected");
-            await NotifyOtherTabs(me, call.Id, "answered-elsewhere");
+            await NotifyRejected(call);
         }
 
         logger.LogInformation("Call {CallId} ended by {UserId} ({State})", call.Id, me, call.IsAccepted ? "in call" : "ringing");
@@ -164,6 +170,13 @@ public partial class ChatHub
 
             logger.LogInformation("Call {CallId} ended: {UserId}'s connection closed", call.Id, userId);
         }
+    }
+
+    private async Task NotifyRejected(CallSession call)
+    {
+        await Clients.Client(call.CallerConnectionId).SendAsync("CallEnded", call.Id, "rejected");
+        await NotifyOtherTabs(call.CalleeId, call.Id, "answered-elsewhere");
+        logger.LogInformation("Call {CallId} declined by {CalleeId}", call.Id, call.CalleeId);
     }
 
     private Task NotifyParticipantsExceptMe(CallSession call, string reason)
