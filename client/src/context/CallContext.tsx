@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, type ReactNode } from "react";
 import { getHubErrorMessage } from "../services/chatHub";
+import type { CallInspection, TimelineEntry } from "../lib/callStats";
 import { getCallMedia, getMediaErrorMessage, stopStream, type CallMedia } from "../lib/media";
 import type { CallEndReason, CallKind, CallPeer, IncomingCall } from "../types/call";
 import { CallContext, type CallContextType } from "./call";
@@ -20,6 +21,16 @@ interface Session {
     /** ICE candidates that arrived before the remote description was set. */
     pendingCandidates: RTCIceCandidateInit[];
     ringTimer?: ReturnType<typeof setTimeout>;
+    /** Setup steps and when each first happened, for "Stats for nerds". */
+    timeline: TimelineEntry[];
+}
+
+function newSession(callId: string | null, firstStep: string): Session {
+    return { callId, pc: null, local: null, pendingCandidates: [], timeline: [{ label: firstStep, at: performance.now() }] };
+}
+
+function mark(s: Session, label: string) {
+    if (!s.timeline.some((entry) => entry.label === label)) s.timeline.push({ label, at: performance.now() });
 }
 
 const ignore = () => {};
@@ -51,6 +62,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         if (s.pc) {
             s.pc.onicecandidate = null;
             s.pc.ontrack = null;
+            s.pc.oniceconnectionstatechange = null;
             s.pc.onconnectionstatechange = null;
             s.pc.close();
         }
@@ -92,15 +104,21 @@ export function CallProvider({ children }: { children: ReactNode }) {
         }
 
         pc.onicecandidate = (e) => {
+            if (e.candidate?.type) mark(s, `First ${e.candidate.type} address found`);
             if (e.candidate && s.callId) {
                 hub.invoke("SendIceCandidate", s.callId, JSON.stringify(e.candidate.toJSON())).catch(ignore);
             }
         };
         pc.ontrack = (e) => dispatch({ type: "remoteStream", stream: e.streams[0] ?? new MediaStream([e.track]) });
+        pc.oniceconnectionstatechange = () => {
+            if (pc.iceConnectionState === "checking") mark(s, "Testing paths (ICE)");
+            if (pc.iceConnectionState === "connected") mark(s, "Path found (ICE)");
+        };
         pc.onconnectionstatechange = () => {
             if (session.current !== s) return;
             switch (pc.connectionState) {
                 case "connected":
+                    mark(s, "Encrypted and connected (DTLS)");
                     dispatch({ type: "mediaConnected", at: Date.now() });
                     break;
                 case "disconnected": // often recovers on its own (e.g. switching networks)
@@ -127,7 +145,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         if (isBusy(callRef.current.phase) || session.current) return;
         clearTimeout(endedTimer.current);
 
-        const s: Session = { callId: null, pc: null, local: null, pendingCandidates: [] };
+        const s = newSession(null, "Call started");
         session.current = s;
         dispatch({ type: "dial", peer, kind });
 
@@ -143,6 +161,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
             stopStream(media.stream); // cancelled while the permission prompt was open
             return;
         }
+        mark(s, "Microphone ready");
         s.local = media.stream;
         dispatch({ type: "localStream", stream: media.stream, cameraUnavailable: media.cameraUnavailable });
 
@@ -159,6 +178,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         }
 
         s.callId = callId;
+        mark(s, "Ringing");
         dispatch({ type: "dialed", callId });
         s.ringTimer = setTimeout(() => {
             if (session.current === s) endCall("No answer.");
@@ -169,7 +189,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         const incoming = callRef.current;
         if (incoming.phase !== "incoming" || !incoming.callId || session.current) return;
 
-        const s: Session = { callId: incoming.callId, pc: null, local: null, pendingCandidates: [] };
+        const s = newSession(incoming.callId, "Call accepted");
         session.current = s;
         dispatch({ type: "connecting" });
 
@@ -187,6 +207,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
             stopStream(media.stream);
             return;
         }
+        mark(s, "Microphone ready");
         s.local = media.stream;
         dispatch({ type: "localStream", stream: media.stream, cameraUnavailable: media.cameraUnavailable });
 
@@ -232,6 +253,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
         dispatch({ type: "reset" });
     }, []);
 
+    const inspectCall = useCallback((): CallInspection | null => {
+        const s = session.current;
+        return s?.pc ? { pc: s.pc, timeline: s.timeline } : null;
+    }, []);
+
     // ---------- Hub events ----------
 
     useEffect(() => {
@@ -244,6 +270,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
             const s = session.current;
             if (!s || s.callId !== callId || s.pc) return;
             clearTimeout(s.ringTimer);
+            mark(s, "Answered");
             dispatch({ type: "connecting" });
             try {
                 const pc = await createPeer(s);
@@ -251,6 +278,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
                 const offer = await pc.createOffer();
                 await pc.setLocalDescription(offer);
                 if (session.current !== s) return;
+                mark(s, "Offer sent (SDP)");
                 await hub.invoke("SendOffer", callId, offer.sdp);
             } catch {
                 if (session.current === s) endCall("Couldn't start the call.");
@@ -261,11 +289,13 @@ export function CallProvider({ children }: { children: ReactNode }) {
             const s = session.current;
             if (!s?.pc || s.callId !== callId) return;
             try {
+                mark(s, "Offer received (SDP)");
                 await s.pc.setRemoteDescription({ type: "offer", sdp });
                 await flushCandidates(s);
                 const answer = await s.pc.createAnswer();
                 await s.pc.setLocalDescription(answer);
                 if (session.current !== s) return;
+                mark(s, "Answer sent (SDP)");
                 await hub.invoke("SendAnswer", callId, answer.sdp);
             } catch {
                 if (session.current === s) endCall("Couldn't connect the call.");
@@ -276,6 +306,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
             const s = session.current;
             if (!s?.pc || s.callId !== callId) return;
             try {
+                mark(s, "Answer received (SDP)");
                 await s.pc.setRemoteDescription({ type: "answer", sdp });
                 await flushCandidates(s);
             } catch {
@@ -358,7 +389,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
         toggleMic,
         toggleCamera,
         dismiss,
-    }), [call, startCall, acceptCall, rejectCall, hangUp, toggleMic, toggleCamera, dismiss]);
+        inspectCall,
+    }), [call, startCall, acceptCall, rejectCall, hangUp, toggleMic, toggleCamera, dismiss, inspectCall]);
 
     return <CallContext.Provider value={value}>{children}</CallContext.Provider>;
 }

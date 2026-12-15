@@ -75,6 +75,13 @@ public sealed class SessionTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task A_connection_can_ask_which_transport_it_uses()
+    {
+        await using var tab = await api.ConnectAsync(await api.CreateUserAsync());
+        Assert.Equal("WebSockets", await tab.InvokeAsync<string>("GetTransport"));
+    }
+
+    [Fact]
     public async Task Logging_in_again_replaces_the_browsers_old_session()
     {
         var user = await api.CreateUserAsync();
