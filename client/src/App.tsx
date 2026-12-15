@@ -4,6 +4,8 @@ import Home from "./pages/Home";
 import Login from "./pages/auth/Login";
 import Register from "./pages/auth/Register";
 import Chat from "./pages/chat/Chat";
+import ChatShell from "./pages/chat/ChatShell";
+import Settings from "./pages/settings/Settings";
 import { AuthProvider } from "./context/AuthContext";
 import { useAuth } from "./context/auth";
 
@@ -25,11 +27,14 @@ function App() {
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
-          <Route path="/chat" element={
+          <Route element={
             <PrivateRoute>
-              <Chat />
+              <ChatShell />
             </PrivateRoute>
-          } />
+          }>
+            <Route path="/chat" element={<Chat />} />
+            <Route path="/settings" element={<Settings />} />
+          </Route>
         </Routes>
       </BrowserRouter>
     </AuthProvider>

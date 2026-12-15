@@ -26,8 +26,21 @@ public partial class ChatHub
     private const int MaxSdpLength = 20_000;
     private const int MaxCandidateLength = 2_000;
 
-    /// <summary>STUN, and TURN with short-lived credentials. Call before creating each RTCPeerConnection.</summary>
-    public IReadOnlyList<IceServerDto> GetIceServers() => iceServers.GetFor(CurrentUserId);
+    private const string RelayUnavailable = "Hide my IP is on, but the call relay isn't available right now.";
+
+    /// <summary>
+    /// The configuration for each new RTCPeerConnection: ICE servers with short-lived TURN credentials, and whether
+    /// the caller of this method wants relayed calls only. Refuses rather than falling back to a direct connection.
+    /// </summary>
+    public async Task<RtcConfigDto> GetRtcConfig()
+    {
+        var me = CurrentUserId;
+        var hideIp = await db.Users.Where(u => u.Id == me).Select(u => u.HideIpInCalls).FirstOrDefaultAsync();
+        if (hideIp && !iceServers.RelayAvailable)
+            throw new HubException(RelayUnavailable);
+
+        return new RtcConfigDto(iceServers.GetFor(me, relayOnly: hideIp), hideIp ? "relay" : "all");
+    }
 
     /// <summary>Rings every tab of <paramref name="targetUserId"/>. Returns the call id, which every later call method takes.</summary>
     public async Task<Guid> CallUser(string targetUserId, string kind)
@@ -44,8 +57,11 @@ public partial class ChatHub
         var caller = await db.Users
             .AsNoTracking()
             .Where(u => u.Id == me)
-            .Select(u => new { u.Id, u.UserName, u.FullName, u.ProfileImage })
+            .Select(u => new { u.Id, u.UserName, u.ProfileImage, u.HideIpInCalls })
             .FirstAsync();
+
+        if (caller.HideIpInCalls && !iceServers.RelayAvailable)
+            throw new HubException(RelayUnavailable); // before ringing anyone
 
         var call = new CallSession(Guid.NewGuid(), me, Context.ConnectionId, targetUserId, kind, clock.GetUtcNow());
         switch (calls.TryStart(call))
@@ -56,7 +72,7 @@ public partial class ChatHub
                 throw new HubException("User is busy.");
         }
 
-        var callerDto = new CallPeerDto(caller.Id, caller.UserName!, caller.FullName, caller.ProfileImage);
+        var callerDto = new CallPeerDto(caller.Id, caller.UserName!, caller.ProfileImage);
         await Clients.User(targetUserId).SendAsync("IncomingCall", new IncomingCallDto(call.Id, callerDto, kind));
 
         logger.LogInformation("Call {CallId} ({Kind}) from {CallerId} to {CalleeId} ringing", call.Id, kind, me, targetUserId);

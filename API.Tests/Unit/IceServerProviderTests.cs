@@ -24,6 +24,15 @@ public sealed class IceServerProviderTests
     }
 
     [Fact]
+    public void Relay_only_leaves_out_stun()
+    {
+        var provider = Create(new WebRtcOptions { TurnUrls = "turn:t", TurnSecret = Secret });
+        Assert.True(provider.RelayAvailable);
+        Assert.Equal(["turn:t"], Assert.Single(provider.GetFor("ann", relayOnly: true)).Urls);
+        Assert.False(Create(new WebRtcOptions()).RelayAvailable);
+    }
+
+    [Fact]
     public void Turn_credentials_follow_the_coturn_rest_scheme()
     {
         var servers = Create(new WebRtcOptions { TurnUrls = "turn:t", TurnSecret = Secret, TurnCredentialLifetimeMinutes = 60 }).GetFor("ann");

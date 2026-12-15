@@ -1,5 +1,8 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using API.Common;
+using API.Configuration;
 using API.DTOs;
 using API.Extensions;
 using API.Models;
@@ -7,6 +10,7 @@ using API.Services.Sessions;
 using API.Services.Storage;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace API.Endpoints;
 
@@ -23,6 +27,9 @@ public static partial class AccountEndpoint
     public static RouteGroupBuilder MapAccountEndpoint(this WebApplication app)
     {
         var group = app.MapGroup("/api/account").WithTags("account");
+
+        group.MapGet("/registration", (IOptions<RegistrationOptions> registration) =>
+            Response<RegistrationInfoDto>.Success(new RegistrationInfoDto(registration.Value.InviteRequired)));
 
         group.MapPost("/register", Register)
             .DisableAntiforgery() // CSRF is handled for every endpoint by OriginCheckMiddleware.
@@ -41,24 +48,27 @@ public static partial class AccountEndpoint
         return group;
     }
 
+    /// <summary>Creates an account and signs it in.</summary>
     private static async Task<IResult> Register(
         HttpContext http,
         UserManager<AppUser> userManager,
+        SessionService sessions,
         IFileStorage storage,
+        IOptions<RegistrationOptions> registration,
         ILoggerFactory loggerFactory,
-        [FromForm] string fullName,
         [FromForm] string email,
         [FromForm] string password,
         [FromForm] string username,
+        [FromForm] string? inviteCode,
         IFormFile? profileImage)
     {
         var logger = loggerFactory.CreateLogger(nameof(AccountEndpoint));
-        fullName = fullName?.Trim() ?? string.Empty;
         username = username?.Trim() ?? string.Empty;
         email = email?.Trim() ?? string.Empty;
 
-        if (fullName.Length is < 2 or > 100)
-            return Results.BadRequest(Response<string>.Failure("Full name must be between 2 and 100 characters."));
+        // First, so without a code the messages below can't be used to look up names and emails.
+        if (registration.Value.InviteRequired && !IsSameCode(inviteCode, registration.Value.InviteCode))
+            return Results.BadRequest(Response<string>.Failure("That invite code isn't valid."));
 
         if (!UserNamePattern().IsMatch(username))
             return Results.BadRequest(Response<string>.Failure("Username must be 3–30 characters: letters, digits, '.', '_' or '-'."));
@@ -86,7 +96,6 @@ public static partial class AccountEndpoint
         var user = new AppUser
         {
             Email = email,
-            FullName = fullName,
             UserName = username,
             ProfileImage = picturePath,
         };
@@ -99,8 +108,15 @@ public static partial class AccountEndpoint
         }
 
         logger.LogInformation("User {UserId} registered", user.Id);
-        return Results.Ok(Response<string>.Success(string.Empty, "User created successfully."));
+        await sessions.SignInAsync(http, user);
+        return Results.Ok(Response<UserDto>.Success(UserDto.From(user), "Account created."));
     }
+
+    /// <summary>Compares in constant time, so response times don't reveal how much of a guess was right.</summary>
+    private static bool IsSameCode(string? given, string expected) =>
+        CryptographicOperations.FixedTimeEquals(
+            SHA256.HashData(Encoding.UTF8.GetBytes(given?.Trim() ?? string.Empty)),
+            SHA256.HashData(Encoding.UTF8.GetBytes(expected.Trim())));
 
     private static async Task<IResult> Login(
         LoginDto dto,

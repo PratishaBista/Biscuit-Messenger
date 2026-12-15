@@ -41,7 +41,7 @@ export function CallOverlay() {
 
     if (call.phase === "idle" || !call.peer) return null;
 
-    const name = call.peer.fullName || call.peer.userName;
+    const name = call.peer.userName;
     const isVideo = call.kind === "video";
     const inCall = call.phase === "connecting" || call.phase === "active";
     const kindLabel = isVideo ? "video call" : "voice call";

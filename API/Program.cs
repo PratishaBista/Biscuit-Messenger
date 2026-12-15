@@ -39,6 +39,11 @@ builder.Services.AddOptions<FrontendOptions>()
     .Validate(o => o.GetOrigins().Length > 0, "Frontend:Origin must be set (env Frontend__Origin).")
     .ValidateOnStart();
 
+builder.Services.AddOptions<RegistrationOptions>()
+    .Bind(config.GetSection(RegistrationOptions.SectionName))
+    .Validate(RegistrationOptions.HasUsableInviteCode, $"Registration:InviteCode (env Registration__InviteCode) must be at least {RegistrationOptions.MinInviteCodeLength} characters, or empty for open registration.")
+    .ValidateOnStart();
+
 builder.Services.AddOptions<StorageOptions>().Bind(config.GetSection(StorageOptions.SectionName));
 
 builder.Services.AddOptions<WebRtcOptions>()
@@ -189,6 +194,7 @@ app.UseAuthorization();
 
 app.MapHub<ChatHub>("/hubs/chat", o => o.CloseOnAuthenticationExpiration = true);
 app.MapAccountEndpoint();
+app.MapSettingsEndpoint();
 
 // Liveness: the process is up. Readiness: dependencies (PostgreSQL) are reachable.
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();

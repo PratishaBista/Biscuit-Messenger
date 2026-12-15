@@ -54,6 +54,15 @@ public sealed class SessionService(
         await http.SignOutAsync();
     }
 
+    /// <summary>Signs the user out everywhere except in this browser.</summary>
+    public async Task EndOtherSessionsAsync(HttpContext http)
+    {
+        var userId = http.User.GetUserId();
+        var current = http.User.FindSessionId();
+        var others = await db.Sessions.Where(s => s.UserId == userId && s.Id != current).Select(s => s.Id).ToListAsync();
+        foreach (var id in others) await RevokeAsync(id);
+    }
+
     public Task<bool> IsActiveAsync(Guid sessionId) =>
         db.Sessions.AnyAsync(s => s.Id == sessionId && s.ExpiresDate > Now);
 
