@@ -52,7 +52,7 @@ export default function Login() {
         <Layout centered>
             <div className="flex flex-col gap-10">
                 <StatusHeader
-                    title="USER_LOGIN.SYS"
+                    title="USER_LOGIN"
                     subtitle="Please authenticate to continue."
                 />
 
