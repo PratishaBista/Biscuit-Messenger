@@ -13,6 +13,9 @@ public enum CallStartResult
 /// </summary>
 public interface ICallTracker
 {
+    /// <summary>Ends the call between these two users, if there is one, and returns it.</summary>
+    CallSession? RemoveBetween(string userId, string otherUserId);
+
     /// <summary>Unanswered calls older than this are dropped. Clients give up sooner.</summary>
     static readonly TimeSpan RingTimeout = TimeSpan.FromSeconds(60);
 

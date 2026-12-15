@@ -10,10 +10,8 @@ export function ContactList({ className }: { className?: string }) {
 
     const contacts = useMemo(() => {
         const q = query.trim().toLowerCase();
-        if (!q) return state.contacts;
-        return state.contacts.filter(
-            (c) => c.userName.toLowerCase().includes(q),
-        );
+        const matches = state.contacts.filter((c) => c.userName.toLowerCase().includes(q));
+        return matches.sort((a, b) => Number(a.isBlocked) - Number(b.isBlocked)); // blocked people last
     }, [state.contacts, query]);
 
     const onlineCount = state.contacts.filter((c) => c.isOnline).length;
@@ -63,7 +61,7 @@ export function ContactList({ className }: { className?: string }) {
                                     active ? "bg-brand" : "hover:bg-brand/30",
                                 )}
                             >
-                                <div className="relative shrink-0">
+                                <div className={cn("relative shrink-0", contact.isBlocked && "opacity-40")}>
                                     <UserAvatar name={contact.userName} src={contact.profilePicture} size={36} />
                                     <PresenceDot online={contact.isOnline} className="absolute -bottom-1 -right-1" />
                                 </div>
@@ -73,7 +71,7 @@ export function ContactList({ className }: { className?: string }) {
                                         {contact.userName}
                                     </p>
                                     <p className={cn("truncate text-base", typing ? "text-text-main italic" : "text-text-muted")}>
-                                        {typing ? "typing..." : contact.isOnline ? "Online" : "Offline"}
+                                        {typing ? "typing..." : contact.isBlocked ? "Blocked" : contact.isOnline ? "Online" : "Offline"}
                                     </p>
                                 </div>
 

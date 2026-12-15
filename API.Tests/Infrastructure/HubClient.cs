@@ -21,6 +21,7 @@ public sealed class HubClient : IAsyncDisposable
         ["UserOffline"] = [typeof(string)],
         ["ReceiveNewMessage"] = [typeof(MessageResponseDto)],
         ["MessagesRead"] = [typeof(string), typeof(string)],
+        ["BlockChanged"] = [typeof(string), typeof(bool)],
         ["UserTyping"] = [typeof(string)],
         ["IncomingCall"] = [typeof(IncomingCallDto)],
         ["CallAccepted"] = [typeof(Guid)],

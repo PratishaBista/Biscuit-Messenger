@@ -1,5 +1,6 @@
 using API.DTOs;
 using API.Extensions;
+using API.Services.Blocks;
 using API.Services.Calls;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -53,6 +54,7 @@ public partial class ChatHub
             throw new HubException("Invalid call target.");
         if (!presence.IsOnline(targetUserId))
             throw new HubException("User is offline.");
+        await EnsureNotBlocked(me, targetUserId);
 
         var caller = await db.Users
             .AsNoTracking()
@@ -72,11 +74,34 @@ public partial class ChatHub
                 throw new HubException("User is busy.");
         }
 
+        try
+        {
+            // Again, now that the call is registered: a block saved in between would have missed it.
+            await EnsureNotBlocked(me, targetUserId);
+        }
+        catch
+        {
+            calls.Remove(call.Id, me);
+            throw;
+        }
+
         var callerDto = new CallPeerDto(caller.Id, caller.UserName!, caller.ProfileImage);
         await Clients.User(targetUserId).SendAsync("IncomingCall", new IncomingCallDto(call.Id, callerDto, kind));
 
         logger.LogInformation("Call {CallId} ({Kind}) from {CallerId} to {CalleeId} ringing", call.Id, kind, me, targetUserId);
         return call.Id;
+    }
+
+    /// <summary>Someone who was blocked gets the same answer as for a user who is really offline.</summary>
+    private async Task EnsureNotBlocked(string me, string targetUserId)
+    {
+        switch (await blocks.GetStateAsync(me, targetUserId))
+        {
+            case BlockState.ByMe:
+                throw new HubException("You blocked this person. Unblock them to call.");
+            case BlockState.ByThem:
+                throw new HubException("User is offline.");
+        }
     }
 
     /// <summary>Answers on this connection. The caller's tab is told to start the WebRTC offer; the callee's other tabs stop ringing.</summary>
