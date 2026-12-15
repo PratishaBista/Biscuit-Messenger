@@ -5,7 +5,8 @@ export interface Contact {
     id: string;
     userName: string;
     profilePicture: string | null;
-    isOnline: boolean;
+    /** Null while I hide my own status: then I can't see anyone else's either. False may also mean they hide it. */
+    isOnline: boolean | null;
     /** Messages from this contact that the current user hasn't read. */
     unreadCount: number;
     /** Blocked by me. If they blocked me, the server doesn't say: they only look offline. */

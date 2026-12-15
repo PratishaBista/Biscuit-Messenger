@@ -36,11 +36,18 @@ Content-Type: application/json
 GET {{API}}/api/settings
 
 ### Hide my IP in calls (needs a TURN relay)
-PUT {{API}}/api/settings
+PATCH {{API}}/api/settings
 Origin: {{ORIGIN}}
 Content-Type: application/json
 
 { "hideIpInCalls": true }
+
+### Privacy. Send only what should change.
+PATCH {{API}}/api/settings
+Origin: {{ORIGIN}}
+Content-Type: application/json
+
+{ "showOnlineStatus": false, "sendReadReceipts": false }
 
 ### Log out every other device
 POST {{API}}/api/settings/logout-others

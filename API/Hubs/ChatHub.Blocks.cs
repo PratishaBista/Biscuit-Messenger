@@ -1,4 +1,3 @@
-using API.Services.Blocks;
 using API.Services.Calls;
 using Microsoft.AspNetCore.SignalR;
 
@@ -39,21 +38,9 @@ public partial class ChatHub
 
         await Clients.User(me).SendAsync("BlockChanged", userId, false);
 
-        // They may have blocked me as well; then we both stay offline to each other.
-        if (await blocks.GetStateAsync(me, userId) == BlockState.None)
-        {
-            if (presence.IsOnline(userId)) await Clients.User(me).SendAsync("UserOnline", userId);
-            if (presence.IsOnline(me)) await Clients.User(userId).SendAsync("UserOnline", me);
-        }
+        await announcer.ReintroduceAsync(me, userId); // unless they blocked me as well
 
         logger.LogInformation("User {UserId} unblocked {BlockedId}", me, userId);
-    }
-
-    /// <summary>Everyone who may know whether this user is online, except the connection making the call.</summary>
-    private async Task<IClientProxy> PresenceAudience(string userId)
-    {
-        var cutOff = await blocks.GetCutOffUserIdsAsync(userId);
-        return Clients.AllExcept([Context.ConnectionId, .. cutOff.SelectMany(presence.GetConnectionIds)]);
     }
 
     private async Task NotifyEndedByBlock(CallSession call, string blockerId)

@@ -141,6 +141,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         });
         connection.on("UserOffline", (userId: string) => dispatch({ type: "presence", userId, isOnline: false }));
 
+        // I changed whether I show my online status, so what I may see changed too.
+        connection.on("UsersChanged", () => void refreshContacts());
+
         connection.on("BlockChanged", (userId: string, isBlocked: boolean) => {
             dispatch({ type: "blockChanged", userId, isBlocked });
             if (!isBlocked) void refreshContacts(); // unread messages from before the block count again
