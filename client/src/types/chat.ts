@@ -8,6 +8,8 @@ export interface Contact {
     isOnline: boolean;
     /** Messages from this contact that the current user hasn't read. */
     unreadCount: number;
+    /** Blocked by me. If they blocked me, the server doesn't say: they only look offline. */
+    isBlocked: boolean;
 }
 
 export interface ServerMessage {

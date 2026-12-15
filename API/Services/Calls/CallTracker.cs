@@ -20,6 +20,16 @@ public sealed class CallTracker(TimeProvider clock) : ICallTracker
         }
     }
 
+    public CallSession? RemoveBetween(string userId, string otherUserId)
+    {
+        lock (_lock)
+        {
+            var call = _calls.Values.FirstOrDefault(c => c.Involves(userId) && c.Involves(otherUserId));
+            if (call is not null) _calls.Remove(call.Id);
+            return call;
+        }
+    }
+
     public CallSession? Get(Guid callId)
     {
         lock (_lock)

@@ -1,4 +1,5 @@
 import { ArrowLeft } from "lucide-react";
+import { BlockButton } from "./BlockButton";
 import { useChat } from "../../context/chat";
 import type { Conversation as ConversationState } from "../../context/chatReducer";
 import type { Contact } from "../../types/chat";
@@ -35,10 +36,13 @@ export function Conversation({ contact }: { contact: Contact }) {
                 <div className="min-w-0 leading-tight">
                     <p className="truncate">{name}</p>
                     <p className="truncate text-base text-text-muted">
-                        {typing ? "typing..." : contact.isOnline ? "Online" : "Offline"}
+                        {typing ? "typing..." : contact.isBlocked ? "Blocked" : contact.isOnline ? "Online" : "Offline"}
                     </p>
                 </div>
-                <CallButtons contact={contact} />
+                <div className="ml-auto flex items-center gap-2 shrink-0">
+                    {!contact.isBlocked && <BlockButton contact={contact} compact />}
+                    <CallButtons contact={contact} />
+                </div>
             </header>
 
             {!connected && (
@@ -58,7 +62,14 @@ export function Conversation({ contact }: { contact: Contact }) {
                 onRetry={retryMessage}
             />
 
-            <Composer key={contact.id} />
+            {contact.isBlocked ? (
+                <div className="flex items-center justify-between gap-3 p-3 border-t-2 border-border bg-surface">
+                    <p className="leading-tight">You blocked {name}. You can't message or call each other.</p>
+                    <BlockButton contact={contact} />
+                </div>
+            ) : (
+                <Composer key={contact.id} />
+            )}
         </div>
     );
 }
