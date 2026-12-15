@@ -1,3 +1,5 @@
+import type { Contact } from "../types/chat";
+
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 const dayFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
 
@@ -19,4 +21,10 @@ export function formatDay(iso: string, now = new Date()): string {
     if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
 
     return dayFormat.format(date);
+}
+
+export function describeStatus(contact: Contact): string {
+    if (contact.isBlocked) return "Blocked";
+    if (contact.isOnline === null) return "Status not shown";
+    return contact.isOnline ? "Online" : "Offline";
 }

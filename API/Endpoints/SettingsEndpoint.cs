@@ -4,6 +4,7 @@ using API.DTOs;
 using API.Extensions;
 using API.Models;
 using API.Services.Calls;
+using API.Services.Presence;
 using API.Services.Sessions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -18,29 +19,42 @@ public static class SettingsEndpoint
         var group = app.MapGroup("/api/settings").WithTags("settings").RequireAuthorization();
 
         group.MapGet("/", Get);
-        group.MapPut("/", Update);
+        group.MapPatch("/", Update);
         group.MapPost("/password", ChangePassword).RequireRateLimiting(AccountEndpoint.AuthRateLimitPolicy);
         group.MapPost("/logout-others", LogoutOthers);
 
         return group;
     }
 
-    private static async Task<IResult> Get(HttpContext http, AppDbContext db, IceServerProvider iceServers)
+    private static async Task<IResult> Get(HttpContext http, UserManager<AppUser> userManager, IceServerProvider iceServers)
     {
-        var me = http.User.GetUserId();
-        var hideIp = await db.Users.Where(u => u.Id == me).Select(u => u.HideIpInCalls).FirstOrDefaultAsync();
-        return Results.Ok(Response<SettingsDto>.Success(new SettingsDto(hideIp, iceServers.RelayAvailable)));
+        var user = await userManager.FindByIdAsync(http.User.GetUserId());
+        return user is null ? Results.Unauthorized() : Settings(user, iceServers);
     }
 
-    private static async Task<IResult> Update(UpdateSettingsDto dto, HttpContext http, AppDbContext db, IceServerProvider iceServers)
+    private static async Task<IResult> Update(
+        UpdateSettingsDto dto, HttpContext http, AppDbContext db, IceServerProvider iceServers, PresenceAnnouncer announcer)
     {
-        if (dto.HideIpInCalls && !iceServers.RelayAvailable)
+        if (dto.HideIpInCalls == true && !iceServers.RelayAvailable)
             return Results.BadRequest(Response<string>.Failure("This server has no call relay, so it can't hide your IP address."));
 
         var me = http.User.GetUserId();
-        await db.Users.Where(u => u.Id == me).ExecuteUpdateAsync(s => s.SetProperty(u => u.HideIpInCalls, dto.HideIpInCalls));
-        return Results.Ok(Response<SettingsDto>.Success(new SettingsDto(dto.HideIpInCalls, iceServers.RelayAvailable)));
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == me);
+        if (user is null) return Results.Unauthorized();
+
+        var statusChanged = dto.ShowOnlineStatus is { } show && show != user.ShowOnlineStatus;
+        user.HideIpInCalls = dto.HideIpInCalls ?? user.HideIpInCalls;
+        user.ShowOnlineStatus = dto.ShowOnlineStatus ?? user.ShowOnlineStatus;
+        user.SendReadReceipts = dto.SendReadReceipts ?? user.SendReadReceipts;
+        await db.SaveChangesAsync();
+
+        if (statusChanged) await announcer.OnSettingChangedAsync(me, user.ShowOnlineStatus);
+        return Settings(user, iceServers);
     }
+
+    private static IResult Settings(AppUser user, IceServerProvider iceServers) =>
+        Results.Ok(Response<SettingsDto>.Success(
+            new SettingsDto(user.HideIpInCalls, user.ShowOnlineStatus, user.SendReadReceipts, iceServers.RelayAvailable)));
 
     /// <summary>Needs the current password, so an unlocked computer isn't enough. Signs out every other device.</summary>
     private static async Task<IResult> ChangePassword(

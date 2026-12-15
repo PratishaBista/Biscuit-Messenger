@@ -2,7 +2,7 @@ import type { ConnectionStatus } from "../../types/chat";
 import { cn } from "../../lib/utils";
 
 const labels: Record<ConnectionStatus, string> = {
-    connected: "Online",
+    connected: "Connected",
     connecting: "Connecting...",
     reconnecting: "Reconnecting...",
     disconnected: "Offline",

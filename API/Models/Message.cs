@@ -18,7 +18,15 @@ public class Message
 
     /// <summary>Always UTC (maps to PostgreSQL timestamptz), truncated to microseconds to match the column.</summary>
     public DateTime CreatedDate { get; set; }
+
+    /// <summary>Read by the receiver. Only ever shown to the receiver: the sender sees <see cref="ReadReceiptSent"/>.</summary>
     public bool IsRead { get; set; }
+
+    /// <summary>
+    /// Whether the sender may know it was read. Decided at the moment of reading, so that turning receipts on later
+    /// doesn't by itself reveal what was read while they were off. The next receipt covers those messages too.
+    /// </summary>
+    public bool ReadReceiptSent { get; set; }
 
     public AppUser Sender { get; set; } = null!;
     public AppUser Receiver { get; set; } = null!;
