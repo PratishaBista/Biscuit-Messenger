@@ -27,6 +27,7 @@ namespace API.Hubs;
 ///   ReceiveNewMessage(message)    new message, sent to the recipient and to all of the sender's connections
 ///   MessagesRead(readerId, otherUserId)  readerId has read everything otherUserId sent them
 ///   UserTyping(userId)            that user is typing to you
+///   UsersChanged()                your own online status setting changed: call GetUsers again
 ///
 /// Calls (WebRTC signaling) are in ChatHub.Calls.cs, blocking in ChatHub.Blocks.cs.
 /// </summary>
@@ -34,6 +35,7 @@ namespace API.Hubs;
 public partial class ChatHub(
     AppDbContext db,
     IPresenceTracker presence,
+    PresenceAnnouncer announcer,
     ICallTracker calls,
     IceServerProvider iceServers,
     SessionService sessions,
@@ -68,9 +70,9 @@ public partial class ChatHub(
             return;
         }
 
-        if (cameOnline)
+        if (cameOnline && await announcer.ShowsStatusAsync(userId))
         {
-            await (await PresenceAudience(userId)).SendAsync("UserOnline", userId);
+            await announcer.AnnounceAsync(userId, isOnline: true);
         }
 
         logger.LogInformation("User {UserId} connected ({ConnectionId})", userId, Context.ConnectionId);
@@ -87,9 +89,9 @@ public partial class ChatHub(
         // A call can't outlive the tab that carries its signaling.
         await EndCallsForClosedConnection(userId, wentOffline);
 
-        if (wentOffline)
+        if (wentOffline && await announcer.ShowsStatusAsync(userId))
         {
-            await (await PresenceAudience(userId)).SendAsync("UserOffline", userId);
+            await announcer.AnnounceAsync(userId, isOnline: false);
         }
 
         if (exception is null)
@@ -108,6 +110,7 @@ public partial class ChatHub(
     public async Task<IReadOnlyList<OnlineUserDto>> GetUsers()
     {
         var me = CurrentUserId;
+        var seesStatus = await announcer.ShowsStatusAsync(me);
 
         var users = await db.Users
             .AsNoTracking()
@@ -117,6 +120,7 @@ public partial class ChatHub(
                 u.Id,
                 u.UserName,
                 u.ProfileImage,
+                u.ShowOnlineStatus,
                 IsBlocked = db.Blocks.Any(b => b.BlockerId == me && b.BlockedId == u.Id),
                 BlockedMe = db.Blocks.Any(b => b.BlockerId == u.Id && b.BlockedId == me),
                 Unread = db.Messages.Count(m => m.ReceiverId == me && m.SenderId == u.Id && !m.IsRead),
@@ -127,7 +131,8 @@ public partial class ChatHub(
 
         return users
             .Select(u => new OnlineUserDto(u.Id, u.UserName!, u.ProfileImage,
-                IsOnline: online.Contains(u.Id) && !u.IsBlocked && !u.BlockedMe, UnreadCount: u.IsBlocked ? 0 : u.Unread, u.IsBlocked))
+                IsOnline: seesStatus ? u.ShowOnlineStatus && online.Contains(u.Id) && !u.IsBlocked && !u.BlockedMe : null,
+                UnreadCount: u.IsBlocked ? 0 : u.Unread, u.IsBlocked))
             .OrderByDescending(u => u.IsOnline)
             .ThenBy(u => u.UserName)
             .ToList();
@@ -161,7 +166,8 @@ public partial class ChatHub(
         var rows = await query
             .OrderByDescending(m => m.CreatedDate).ThenByDescending(m => m.Id)
             .Take(PageSize + 1)
-            .Select(m => new MessageResponseDto(m.Id, m.ClientMessageId, m.SenderId, m.ReceiverId, m.Content, m.CreatedDate, m.IsRead))
+            .Select(m => new MessageResponseDto(m.Id, m.ClientMessageId, m.SenderId, m.ReceiverId, m.Content, m.CreatedDate,
+                m.SenderId == me ? m.ReadReceiptSent : m.IsRead))
             .ToListAsync();
 
         var hasMore = rows.Count > PageSize;
@@ -183,14 +189,25 @@ public partial class ChatHub(
         var me = CurrentUserId;
         if (string.IsNullOrEmpty(otherUserId) || otherUserId == me) return;
 
+        // Receipts are mutual, like online status, and never cross a block.
+        var sendReceipt = await blocks.GetStateAsync(me, otherUserId) == BlockState.None
+            && await db.Users.CountAsync(u => (u.Id == me || u.Id == otherUserId) && u.SendReadReceipts) == 2;
+
         var marked = await db.Messages
             .Where(m => m.SenderId == otherUserId && m.ReceiverId == me && !m.IsRead)
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.IsRead, true));
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.IsRead, true).SetProperty(m => m.ReadReceiptSent, sendReceipt));
 
         if (marked > 0)
         {
-            // My other tabs always need to know. The sender only gets a read receipt if we're still in contact.
-            string[] recipients = await blocks.GetStateAsync(me, otherUserId) == BlockState.None ? [otherUserId, me] : [me];
+            if (sendReceipt)
+            {
+                // A receipt covers the conversation up to here, including anything read earlier without one.
+                await db.Messages
+                    .Where(m => m.SenderId == otherUserId && m.ReceiverId == me && m.IsRead && !m.ReadReceiptSent)
+                    .ExecuteUpdateAsync(s => s.SetProperty(m => m.ReadReceiptSent, true));
+            }
+
+            string[] recipients = sendReceipt ? [otherUserId, me] : [me]; // my other tabs always need to know
             await Clients.Users(recipients).SendAsync("MessagesRead", me, otherUserId);
         }
     }
@@ -234,8 +251,8 @@ public partial class ChatHub(
         // Persist before notifying anyone. ON CONFLICT makes a concurrent retry of the same send (e.g. on a new
         // connection after a reconnect, while the first is still saving) a normal outcome, not a logged exception.
         var inserted = await db.Database.SqlQuery<int>($"""
-            INSERT INTO "Messages" ("ClientMessageId", "SenderId", "ReceiverId", "Content", "CreatedDate", "IsRead")
-            VALUES ({request.ClientMessageId}, {me}, {request.ReceiverId}, {content}, {createdDate}, FALSE)
+            INSERT INTO "Messages" ("ClientMessageId", "SenderId", "ReceiverId", "Content", "CreatedDate", "IsRead", "ReadReceiptSent")
+            VALUES ({request.ClientMessageId}, {me}, {request.ReceiverId}, {content}, {createdDate}, FALSE, FALSE)
             ON CONFLICT ("SenderId", "ClientMessageId") DO NOTHING
             RETURNING "Id" AS "Value"
             """).ToListAsync();
@@ -258,6 +275,7 @@ public partial class ChatHub(
         var me = CurrentUserId;
         if (string.IsNullOrEmpty(recipientUserId) || recipientUserId == me) return;
         if (await blocks.GetStateAsync(me, recipientUserId) != BlockState.None) return;
+        if (!await announcer.ShowsStatusAsync(me)) return; // typing would give away that they're online
 
         await Clients.User(recipientUserId).SendAsync("UserTyping", me);
     }
@@ -266,7 +284,7 @@ public partial class ChatHub(
         db.Messages
             .AsNoTracking()
             .Where(m => m.SenderId == senderId && m.ClientMessageId == clientMessageId)
-            .Select(m => new MessageResponseDto(m.Id, m.ClientMessageId, m.SenderId, m.ReceiverId, m.Content, m.CreatedDate, m.IsRead))
+            .Select(m => new MessageResponseDto(m.Id, m.ClientMessageId, m.SenderId, m.ReceiverId, m.Content, m.CreatedDate, m.ReadReceiptSent))
             .FirstOrDefaultAsync();
 
     private MessageResponseDto AcknowledgeDuplicate(MessageResponseDto stored, MessageRequestDto request)

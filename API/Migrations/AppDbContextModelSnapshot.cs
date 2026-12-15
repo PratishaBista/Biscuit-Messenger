@@ -74,6 +74,12 @@ namespace API.Migrations
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("text");
 
+                    b.Property<bool>("SendReadReceipts")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ShowOnlineStatus")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("TwoFactorEnabled")
                         .HasColumnType("boolean");
 
@@ -115,6 +121,9 @@ namespace API.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<bool>("IsRead")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("ReadReceiptSent")
                         .HasColumnType("boolean");
 
                     b.Property<string>("ReceiverId")
