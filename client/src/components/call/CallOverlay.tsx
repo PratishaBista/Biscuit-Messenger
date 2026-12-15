@@ -2,9 +2,11 @@ import type { ReactNode } from "react";
 import { Mic, MicOff, Phone, PhoneOff, Video, VideoOff } from "lucide-react";
 import { useCall } from "../../context/call";
 import { useCallDuration } from "../../hooks/useCallDuration";
+import { useNerdStats } from "../../hooks/useNerdStats";
 import { useRingtone } from "../../hooks/useRingtone";
 import { cn } from "../../lib/utils";
 import { UserAvatar } from "../ui/UserAvatar";
+import { NerdStats } from "./NerdStats";
 import { AudioSink, VideoView } from "./MediaView";
 
 interface RoundButtonProps {
@@ -34,6 +36,7 @@ function RoundButton({ onClick, label, className, disabled, children }: RoundBut
 /** The call window: incoming prompt, ringing, the call itself, and a short "ended" notice. */
 export function CallOverlay() {
     const { call, acceptCall, rejectCall, hangUp, toggleMic, toggleCamera, dismiss } = useCall();
+    const [nerdStats] = useNerdStats();
     const duration = useCallDuration(call.phase === "active" ? call.connectedAt : null);
 
     useRingtone(call.phase === "incoming", "incoming");
@@ -76,7 +79,7 @@ export function CallOverlay() {
             <div
                 className={cn(
                     "app-window w-full flex flex-col shadow-[8px_8px_0px_0px_rgba(0,0,0,0.3)]",
-                    inCall && isVideo ? "max-w-4xl h-full max-h-[90dvh]" : "max-w-sm",
+                    inCall && isVideo ? "max-w-4xl h-full max-h-[90dvh]" : inCall && nerdStats ? "max-w-md max-h-full" : "max-w-sm",
                 )}
             >
                 <div className="title-bar shrink-0">
@@ -98,6 +101,7 @@ export function CallOverlay() {
                             {call.phase === "connecting" && (
                                 <div className="absolute inset-0 flex items-center justify-center text-white">Connecting to {name}...</div>
                             )}
+                            {nerdStats && <NerdStats className="absolute top-2 left-2 z-10 w-80 max-w-[calc(100%-1rem)] max-h-[calc(100%-1rem)]" />}
                             <div className="absolute bottom-2 right-2 w-1/4 min-w-24 aspect-video border-2 border-white bg-black">
                                 {call.cameraOff
                                     ? <div className="w-full h-full flex items-center justify-center text-white text-sm">{call.cameraUnavailable ? "No camera" : "Camera off"}</div>
@@ -114,6 +118,7 @@ export function CallOverlay() {
                     )}
 
                     {inCall && !isVideo && <AudioSink stream={call.remoteStream} />}
+                    {inCall && !isVideo && nerdStats && <NerdStats className="min-h-0" />}
 
                     {inCall && isVideo && call.cameraUnavailable && (
                         <p className="text-center font-small-pixel text-[10px] uppercase bg-[#FFD700]/60 px-2 py-1" role="status">

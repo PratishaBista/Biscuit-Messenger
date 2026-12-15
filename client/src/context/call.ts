@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { CallInspection } from "../lib/callStats";
 import type { CallKind, CallPeer } from "../types/call";
 import type { CallState } from "./callReducer";
 
@@ -13,6 +14,8 @@ export interface CallContextType {
     toggleCamera: () => void;
     /** Close the "call ended" screen early. */
     dismiss: () => void;
+    /** The live connection behind the call, for diagnostics. Null before it exists. */
+    inspectCall: () => CallInspection | null;
 }
 
 export const CallContext = createContext<CallContextType | undefined>(undefined);

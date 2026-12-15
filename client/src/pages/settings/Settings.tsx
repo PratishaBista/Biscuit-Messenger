@@ -4,12 +4,15 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowLeft } from "lucide-react";
+import { ChatConnectionStats } from "../../components/chat/ChatConnectionStats";
 import { ErrorMessage } from "../../components/ui/ErrorMessage";
 import { FormField } from "../../components/ui/FormField";
 import { useAuth } from "../../context/auth";
 import { useChat } from "../../context/chat";
+import { useNerdStats } from "../../hooks/useNerdStats";
 import { getErrorMessage } from "../../lib/errors";
 import { newPasswordSchema } from "../../lib/password";
+import { cn } from "../../lib/utils";
 import { api } from "../../services/api";
 
 export default function Settings() {
@@ -35,7 +38,8 @@ export default function Settings() {
                         <p className="break-all">Email: {user?.email}</p>
                         <p className="text-base text-text-muted">Other people see your username, never your email.</p>
                     </Section>
-                    <CallPrivacy />
+                    <ConnectionMode />
+                    <NerdStatsSetting />
                     <ChangePassword />
                     <OtherDevices />
                 </div>
@@ -58,7 +62,8 @@ interface CallSettings {
     relayAvailable: boolean;
 }
 
-function CallPrivacy() {
+/** Always relay is stored as hideIpInCalls: hiding the IP address is what it is for. */
+function ConnectionMode() {
     const [settings, setSettings] = useState<CallSettings | null>(null);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
@@ -82,36 +87,70 @@ function CallPrivacy() {
         }
     };
 
-    const hidden = settings?.hideIpInCalls ?? false;
-    // Without a relay it can't be turned on, but it can always be turned off.
-    const locked = !settings || saving || (!settings.relayAvailable && !hidden);
+    const alwaysRelay = settings?.hideIpInCalls ?? false;
 
     return (
-        <Section title="Calls">
-            <label className="flex items-start gap-3">
-                <input
-                    type="checkbox"
-                    checked={hidden}
-                    disabled={locked}
-                    onChange={(e) => void save(e.target.checked)}
-                    className="appearance-auto size-5 mt-0.5 shrink-0 accent-black"
-                />
-                <span>
-                    Hide my IP in calls
-                    <span className="block text-base text-text-muted">
-                        Calls normally connect directly, so the other person could see your IP address. With this on,
-                        yours go through our relay server instead. Calls may have a little more delay.
-                    </span>
-                </span>
-            </label>
+        <Section title="How calls connect">
+            <fieldset disabled={!settings || saving} className="space-y-3">
+                <Choice type="radio" name="mode" label="Automatic" checked={settings !== null && !alwaysRelay} onChange={() => void save(false)}>
+                    Connects directly when it can, and through a relay when the network blocks that. Fastest, but the
+                    other person could see your IP address.
+                </Choice>
+                <Choice type="radio" name="mode" label="Always relay" checked={alwaysRelay} disabled={settings?.relayAvailable === false} onChange={() => void save(true)}>
+                    Always goes through our TURN relay, which hides your IP address from the other person. Adds a
+                    little delay.
+                </Choice>
+            </fieldset>
             {settings && !settings.relayAvailable && (
                 <p className="text-base bg-[#FFD700]/50 px-2 py-1" role="status">
-                    {hidden
-                        ? "The relay server isn't available, so you can't make or answer calls while this is on."
-                        : "Not available: this server has no relay set up."}
+                    {alwaysRelay
+                        ? "The relay server isn't available, so you can't make or answer calls in this mode."
+                        : "Always relay isn't available: this server has no relay set up."}
                 </p>
             )}
             <ErrorMessage message={error} />
+        </Section>
+    );
+}
+
+interface ChoiceProps {
+    type: "radio" | "checkbox";
+    name?: string;
+    label: string;
+    checked: boolean;
+    disabled?: boolean;
+    onChange: (checked: boolean) => void;
+    children: ReactNode;
+}
+
+function Choice({ type, name, label, checked, disabled, onChange, children }: ChoiceProps) {
+    return (
+        <label className={cn("flex items-start gap-3", disabled && "opacity-50")}>
+            <input
+                type={type}
+                name={name}
+                checked={checked}
+                disabled={disabled}
+                onChange={(e) => onChange(e.target.checked)}
+                className="appearance-auto size-5 mt-0.5 shrink-0 accent-black"
+            />
+            <span>
+                {label}
+                <span className="block text-base text-text-muted">{children}</span>
+            </span>
+        </label>
+    );
+}
+
+function NerdStatsSetting() {
+    const [enabled, setEnabled] = useNerdStats();
+    return (
+        <Section title="Stats for nerds">
+            <Choice type="checkbox" label="Show stats for nerds" checked={enabled} onChange={setEnabled}>
+                Shows how your calls really connect: the route, delay, packet loss and encryption. Click any line to see
+                what it means. Saved in this browser only.
+            </Choice>
+            {enabled && <ChatConnectionStats />}
         </Section>
     );
 }
