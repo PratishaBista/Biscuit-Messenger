@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowLeft } from "lucide-react";
+import { BlockButton } from "../../components/chat/BlockButton";
 import { ChatConnectionStats } from "../../components/chat/ChatConnectionStats";
 import { ErrorMessage } from "../../components/ui/ErrorMessage";
 import { FormField } from "../../components/ui/FormField";
@@ -40,6 +41,7 @@ export default function Settings() {
                     </Section>
                     <ConnectionMode />
                     <NerdStatsSetting />
+                    <BlockedPeople />
                     <ChangePassword />
                     <OtherDevices />
                 </div>
@@ -151,6 +153,27 @@ function NerdStatsSetting() {
                 what it means. Saved in this browser only.
             </Choice>
             {enabled && <ChatConnectionStats />}
+        </Section>
+    );
+}
+
+function BlockedPeople() {
+    const { state } = useChat();
+    const blocked = state.contacts.filter((c) => c.isBlocked);
+    return (
+        <Section title="Blocked people">
+            <p className="text-base text-text-muted">
+                You can't message or call each other, and neither of you sees when the other is online. They aren't told.
+            </p>
+            {state.contactsLoaded && blocked.length === 0 && <p>You haven't blocked anyone.</p>}
+            <ul className="space-y-2">
+                {blocked.map((contact) => (
+                    <li key={contact.id} className="flex items-center justify-between gap-3">
+                        <span className="truncate">{contact.userName}</span>
+                        <BlockButton contact={contact} />
+                    </li>
+                ))}
+            </ul>
         </Section>
     );
 }

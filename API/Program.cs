@@ -7,6 +7,7 @@ using API.Extensions;
 using API.Hubs;
 using API.Models;
 using API.Security;
+using API.Services.Blocks;
 using API.Services.Calls;
 using API.Services.Presence;
 using API.Services.Sessions;
@@ -141,6 +142,7 @@ builder.Services.AddHealthChecks()
 // ---------- Application services ----------
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<SessionService>();
+builder.Services.AddScoped<BlockService>();
 builder.Services.AddSingleton<SessionConnections>();
 builder.Services.AddSingleton<IFileStorage, LocalFileStorage>();
 builder.Services.AddSingleton<IPresenceTracker, PresenceTracker>();

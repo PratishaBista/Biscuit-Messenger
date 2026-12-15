@@ -28,6 +28,8 @@ export interface ChatContextType {
     /** Sends to the open conversation. Returns false if there was nothing to send. Queued while offline. */
     sendMessage: (content: string) => boolean;
     retryMessage: (message: ChatMessage) => void;
+    /** Cuts (or restores) contact in both directions. Rejects if the server couldn't be reached. */
+    setBlocked: (userId: string, blocked: boolean) => Promise<void>;
     /** Call on input in the composer; throttled. */
     notifyTyping: () => void;
 }
