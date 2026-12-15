@@ -7,6 +7,7 @@ using API.Services.Calls;
 using API.Services.Presence;
 using API.Services.Sessions;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Connections.Features;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 
@@ -96,6 +97,10 @@ public partial class ChatHub(
 
         await base.OnDisconnectedAsync(exception);
     }
+
+    /// <summary>How this connection is carried, e.g. "WebSockets". Clients also time this call to measure latency.</summary>
+    public string GetTransport() =>
+        Context.Features.Get<IHttpTransportFeature>()?.TransportType.ToString() ?? "Unknown";
 
     /// <summary>All other users with online state and the caller's unread count from each. Call on (re)connect.</summary>
     public async Task<IReadOnlyList<OnlineUserDto>> GetUsers()
