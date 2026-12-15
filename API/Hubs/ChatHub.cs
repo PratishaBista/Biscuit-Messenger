@@ -16,12 +16,12 @@ namespace API.Hubs;
 /// Real-time messaging and presence.
 ///
 /// Users are addressed by user id (<c>Clients.User(id)</c> reaches every connection of that user), so
-/// several tabs or devices per user work. Anything personal (contact list, unread counts, history) is
+/// several tabs or devices per user work. Anything personal (user list, unread counts, history) is
 /// returned only to the calling connection, never broadcast.
 ///
 /// Server → client events:
-///   UserOnline(userId)            a contact opened their first connection
-///   UserOffline(userId)           a contact closed their last connection
+///   UserOnline(userId)            a user opened their first connection
+///   UserOffline(userId)           a user closed their last connection
 ///   ReceiveNewMessage(message)    new message, sent to the recipient and to all of the sender's connections
 ///   MessagesRead(readerId, otherUserId)  readerId has read everything otherUserId sent them
 ///   UserTyping(userId)            that user is typing to you
@@ -109,7 +109,6 @@ public partial class ChatHub(
             {
                 u.Id,
                 u.UserName,
-                u.FullName,
                 u.ProfileImage,
                 Unread = db.Messages.Count(m => m.ReceiverId == me && m.SenderId == u.Id && !m.IsRead),
             })
@@ -118,7 +117,7 @@ public partial class ChatHub(
         var online = presence.GetOnlineUserIds();
 
         return users
-            .Select(u => new OnlineUserDto(u.Id, u.UserName!, u.FullName, u.ProfileImage, online.Contains(u.Id), u.Unread))
+            .Select(u => new OnlineUserDto(u.Id, u.UserName!, u.ProfileImage, online.Contains(u.Id), u.Unread))
             .OrderByDescending(u => u.IsOnline)
             .ThenBy(u => u.UserName)
             .ToList();

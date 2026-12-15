@@ -5,7 +5,6 @@ export type CallKind = "audio" | "video";
 export interface CallPeer {
     id: string;
     userName: string;
-    fullName: string | null;
     profilePicture: string | null;
 }
 

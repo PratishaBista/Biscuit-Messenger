@@ -87,7 +87,7 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
     {
         using var scope = Services.CreateScope();
         var name = $"{prefix}-{Guid.NewGuid():N}"[..24];
-        var user = new AppUser { UserName = name, Email = $"{name}@example.test", FullName = $"{prefix} Test" };
+        var user = new AppUser { UserName = name, Email = $"{name}@example.test" };
 
         var result = await scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>().CreateAsync(user, Password);
         Assert.True(result.Succeeded, string.Join(" ", result.Errors.Select(e => e.Description)));

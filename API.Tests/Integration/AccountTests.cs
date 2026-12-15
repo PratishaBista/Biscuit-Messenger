@@ -6,6 +6,7 @@ using API.Common;
 using API.Data;
 using API.DTOs;
 using API.Tests.Infrastructure;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 
 namespace API.Tests.Integration;
@@ -22,7 +23,6 @@ public sealed class AccountTests(ApiFixture api)
     {
         var form = new MultipartFormDataContent
         {
-            { new StringContent("Test Person"), "fullName" },
             { new StringContent(email ?? $"{username}@example.test"), "email" },
             { new StringContent(password ?? ApiFixture.Password), "password" },
             { new StringContent(username), "username" },
@@ -51,6 +51,8 @@ public sealed class AccountTests(ApiFixture api)
 
         var registered = await http.PostAsync("/api/account/register", RegisterForm(name, image: Png), Ct);
         Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
+        Assert.Equal(name, (await ReadAsync<UserDto>(registered)).Data!.UserName);
+        Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/api/account/me", Ct)).StatusCode); // signed in already
 
         foreach (var identifier in new[] { name, $"{name}@example.test" })
         {
@@ -102,6 +104,33 @@ public sealed class AccountTests(ApiFixture api)
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
             Assert.False((await ReadAsync<string>(response)).IsSuccess);
         }
+    }
+
+    [Fact]
+    public async Task With_an_invite_code_configured_only_its_holders_can_register()
+    {
+        var code = Guid.NewGuid().ToString("N");
+        await using var invited = api.WithWebHostBuilder(b => b.UseSetting("Registration:InviteCode", code));
+        var http = invited.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        http.DefaultRequestHeaders.Add("Origin", ApiFixture.Origin);
+
+        Assert.True((await ReadAsync<RegistrationInfoDto>(await http.GetAsync("/api/account/registration", Ct))).Data!.InviteRequired);
+        Assert.False((await ReadAsync<RegistrationInfoDto>(await api.CreateApiClient().GetAsync("/api/account/registration", Ct))).Data!.InviteRequired);
+
+        // A taken name must look the same as a free one to someone without a code.
+        var existing = await api.CreateUserAsync();
+        foreach (var (name, given) in new[] { (NewName(), null), (NewName(), code[..^1]), (existing.UserName, "wrong") })
+        {
+            var form = RegisterForm(name);
+            if (given is not null) form.Add(new StringContent(given), "inviteCode");
+            var refused = await http.PostAsync("/api/account/register", form, Ct);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            Assert.Equal("That invite code isn't valid.", (await ReadAsync<string>(refused)).Error);
+        }
+
+        var accepted = RegisterForm(NewName());
+        accepted.Add(new StringContent($" {code} "), "inviteCode");
+        Assert.Equal(HttpStatusCode.OK, (await http.PostAsync("/api/account/register", accepted, Ct)).StatusCode);
     }
 
     [Fact]

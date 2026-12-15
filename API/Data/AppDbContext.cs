@@ -15,7 +15,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
 
         builder.Entity<AppUser>(user =>
         {
-            user.Property(u => u.FullName).HasMaxLength(100);
             user.Property(u => u.ProfileImage).HasMaxLength(300);
         });
 

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using API.DTOs;
 using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 
@@ -60,14 +61,14 @@ public sealed class HubClient : IAsyncDisposable
         var client = new HubClient(api, Build(api, cookie));
         await client._connection.StartAsync(TestContext.Current.CancellationToken);
         // StartAsync returns at the handshake. Invocations only run after OnConnectedAsync, so this waits for it.
-        await client.InvokeAsync<IceServerDto[]>("GetIceServers");
+        await client.InvokeAsync<RtcConfigDto>("GetRtcConfig");
         return client;
     }
 
     /// <summary>Waits until the server has closed this connection.</summary>
     public Task ClosedAsync() => _closed.Task.WaitAsync(Timeout, TestContext.Current.CancellationToken);
 
-    public static HubConnection Build(ApiFixture api, string? cookie, string? origin = ApiFixture.Origin) =>
+    public static HubConnection Build(WebApplicationFactory<Program> api, string? cookie, string? origin = ApiFixture.Origin) =>
         new HubConnectionBuilder()
             .WithUrl("https://localhost/hubs/chat", HttpTransportType.WebSockets, o =>
             {

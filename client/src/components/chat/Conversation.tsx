@@ -14,7 +14,7 @@ export function Conversation({ contact }: { contact: Contact }) {
     const { state, selectContact, loadOlder, reloadActive, retryMessage } = useChat();
     const conversation = state.conversations[contact.id] ?? notLoaded;
     const typing = Boolean(state.typing[contact.id]);
-    const name = contact.fullName || contact.userName;
+    const name = contact.userName;
     const connected = state.connection === "connected";
 
     return (
@@ -24,7 +24,7 @@ export function Conversation({ contact }: { contact: Contact }) {
                     type="button"
                     onClick={() => selectContact(null)}
                     className="btn px-2 md:hidden"
-                    aria-label="Back to contacts"
+                    aria-label="Back to people"
                 >
                     <ArrowLeft size={16} aria-hidden />
                 </button>
@@ -35,7 +35,7 @@ export function Conversation({ contact }: { contact: Contact }) {
                 <div className="min-w-0 leading-tight">
                     <p className="truncate">{name}</p>
                     <p className="truncate text-base text-text-muted">
-                        {typing ? "typing..." : contact.isOnline ? "Online" : "Offline"} · @{contact.userName}
+                        {typing ? "typing..." : contact.isOnline ? "Online" : "Offline"}
                     </p>
                 </div>
                 <CallButtons contact={contact} />

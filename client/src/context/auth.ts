@@ -3,7 +3,6 @@ import { createContext, useContext } from "react";
 export type User = {
     id: string;
     userName: string;
-    fullName: string | null;
     profileImage: string | null;
     email: string | null;
 };
