@@ -14,7 +14,7 @@ const TYPING_SEND_INTERVAL_MS = 2_500;
 const TYPING_DISPLAY_MS = 4_000;
 const START_RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000];
 
-/** A failed connection attempt may just be an expired token; that should log the user out, not retry forever. */
+/** A failed connection attempt may mean the session is over; that should log the user out, not retry forever. */
 async function isSessionExpired(): Promise<boolean> {
     try {
         await api.get("/account/me");
@@ -32,7 +32,7 @@ async function isSessionExpired(): Promise<boolean> {
  * - Sends are optimistic and carry a client-generated id, so retrying after a dropped connection is safe.
  */
 export function ChatProvider({ children }: { children: ReactNode }) {
-    const { user, logout } = useAuth();
+    const { user, sessionEnded } = useAuth();
     const [state, dispatch] = useReducer(chatReducer, user!.id, createInitialState);
     const visible = useDocumentVisible();
 
@@ -124,7 +124,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
     // ---------- Connection lifecycle ----------
     useEffect(() => {
-        const connection = createChatConnection(() => localStorage.getItem("token"));
+        const connection = createChatConnection();
         connectionRef.current = connection;
         const timers = typingTimers.current;
 
@@ -175,7 +175,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             } catch {
                 if (disposed) return; // stopped during negotiation (unmount, or StrictMode's double effect)
                 if (await isSessionExpired()) {
-                    logout();
+                    sessionEnded();
                     return;
                 }
                 dispatch({ type: "connection", status: "disconnected" });
@@ -188,7 +188,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             void resync();
         };
 
-        // Automatic reconnect never gives up, so this only runs if the server closes the connection for good.
+        // Automatic reconnect only stops when the session has ended (start() then finds out and signs out), or if
+        // the server closes the connection for good.
         connection.onclose(() => {
             if (disposed) return;
             dispatch({ type: "connection", status: "disconnected" });
@@ -205,7 +206,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             connectionRef.current = null;
             void connection.stop();
         };
-    }, [logout, refreshContacts, resync]);
+    }, [sessionEnded, refreshContacts, resync]);
 
     // ---------- Read receipts ----------
     // The open conversation is read while this tab is visible: clear its badge and tell the server

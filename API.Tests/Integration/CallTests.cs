@@ -245,9 +245,9 @@ public sealed class CallTests(ApiFixture api)
         var ann = await api.CreateUserAsync("ann");
         await using var tab = await api.ConnectAsync(ann);
 
-        var servers = await tab.InvokeAsync<IceServerDto[]>("GetIceServers");
+        var config = await tab.InvokeAsync<RtcConfigDto>("GetRtcConfig");
 
-        Assert.EndsWith($":{ann.Id}", servers.Single(s => s.Username is not null).Username);
-        Assert.DoesNotContain(ApiFixture.TurnSecret, JsonSerializer.Serialize(servers));
+        Assert.EndsWith($":{ann.Id}", config.IceServers.Single(s => s.Username is not null).Username);
+        Assert.DoesNotContain(ApiFixture.TurnSecret, JsonSerializer.Serialize(config));
     }
 }

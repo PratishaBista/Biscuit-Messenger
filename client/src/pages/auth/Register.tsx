@@ -4,23 +4,20 @@ import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { api } from "../../services/api";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useAuth } from "../../context/auth";
 import { PasswordVisibilityToggle } from "../../components/ui/PasswordVisibilityToggle";
 import { StatusHeader } from "../../components/ui/StatusHeader";
 import { FormField } from "../../components/ui/FormField";
 import { ErrorMessage } from "../../components/ui/ErrorMessage";
 import { getErrorMessage } from "../../lib/errors";
+import { newPasswordSchema } from "../../lib/password";
 
 const registerSchema = z.object({
-    fullName: z.string().min(2, "Full name is required"),
-    username: z.string().min(3, "Username must be at least 3 characters"),
+    username: z.string().trim().regex(/^[a-zA-Z0-9._-]{3,30}$/, "3-30 letters, numbers, dots, dashes or underscores"),
     email: z.string().email("Valid email is required"),
-    password: z.string()
-        .min(8, "Password must be at least 8 characters")
-        .regex(/[A-Z]/, "Must contain at least one uppercase letter")
-        .regex(/[a-z]/, "Must contain at least one lowercase letter")
-        .regex(/[0-9]/, "Must contain at least one number")
-        .regex(/[^A-Za-z0-9]/, "Must contain at least one special character"),
+    password: newPasswordSchema,
+    inviteCode: z.string().optional(),
 });
 
 type RegisterForm = z.infer<typeof registerSchema>;
@@ -29,6 +26,14 @@ export default function Register() {
     const navigate = useNavigate();
     const [error, setError] = useState("");
     const [showPassword, setShowPassword] = useState(false);
+    const [inviteRequired, setInviteRequired] = useState(false);
+    const { login } = useAuth();
+
+    useEffect(() => {
+        api.get("/account/registration")
+            .then((response) => setInviteRequired(response.data.data.inviteRequired))
+            .catch(() => {}); // the server still checks, and says so if a code was needed
+    }, []);
 
     const { register, handleSubmit, control, formState: { errors, isSubmitting } } = useForm<RegisterForm>({
         resolver: zodResolver(registerSchema),
@@ -54,17 +59,18 @@ export default function Register() {
             setError("");
 
             const formData = new FormData();
-            formData.append("fullName", data.fullName);
             formData.append("email", data.email);
             formData.append("username", data.username);
             formData.append("password", data.password);
+            if (data.inviteCode) formData.append("inviteCode", data.inviteCode);
 
             const response = await api.post("/account/register", formData, {
                 headers: { "Content-Type": "multipart/form-data" },
             });
 
             if (response.data.isSuccess) {
-                navigate("/");
+                login(response.data.data); // registering also signs in
+                navigate("/chat");
             } else {
                 setError(typeof response.data.message === 'string' ? response.data.message : "Registration failed");
             }
@@ -77,23 +83,18 @@ export default function Register() {
         <Layout centered>
             <div className="flex flex-col gap-10 w-full font-pixel">
                 <StatusHeader
-                    title="USER_REGISTER.SYS"
+                    title="USER_REGISTER"
                     subtitle="Create new identity profile."
                 />
 
                 <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
                     <div className="space-y-4">
-                        <FormField label="Your Full Name" error={errors.fullName?.message}>
-                            <input
-                                {...register("fullName")}
-                                className="input-field"
-                            />
-                        </FormField>
-
                         <FormField label="Username" error={errors.username?.message}>
                             <input
                                 {...register("username")}
                                 className="input-field"
+                                autoComplete="username"
+                                autoFocus
                             />
                         </FormField>
 
@@ -137,6 +138,12 @@ export default function Register() {
                                 />
                             </div>
                         </FormField>
+
+                        {inviteRequired && (
+                            <FormField label="Invite Code" error={errors.inviteCode?.message}>
+                                <input {...register("inviteCode")} className="input-field" autoComplete="off" />
+                            </FormField>
+                        )}
                     </div>
 
                     <ErrorMessage message={error} />
@@ -154,7 +161,7 @@ export default function Register() {
                     <div className="text-center">
                         <button
                             type="button"
-                            onClick={() => navigate("/")}
+                            onClick={() => navigate("/login")}
                             className="text-text-muted hover:text-text-main transition-colors text-xs font-small-pixel underline decoration-dotted underline-offset-4 uppercase"
                         >
                             Already have account? Login.

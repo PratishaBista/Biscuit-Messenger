@@ -1,17 +1,16 @@
 # REST Client / Rider / VS HTTP file. Run the API with the https profile first.
 @API = https://localhost:5001
+# Must match Frontend__Origin, or state-changing requests are refused (CSRF protection).
+@ORIGIN = http://localhost:5173
 
 ### Health
 GET {{API}}/
 
 ### Register (multipart)
 POST {{API}}/api/account/register
+Origin: {{ORIGIN}}
 Content-Type: multipart/form-data; boundary=b
 
---b
-Content-Disposition: form-data; name="fullName"
-
-Test User
 --b
 Content-Disposition: form-data; name="username"
 
@@ -26,13 +25,30 @@ Content-Disposition: form-data; name="password"
 Passw0rd!
 --b--
 
-### Login (identifier = email or username)
-# @name login
+### Login (identifier = email or username). The session cookie is kept for the next requests.
 POST {{API}}/api/account/login
+Origin: {{ORIGIN}}
 Content-Type: application/json
 
 { "identifier": "testuser", "password": "Passw0rd!" }
 
+### Settings
+GET {{API}}/api/settings
+
+### Hide my IP in calls (needs a TURN relay)
+PUT {{API}}/api/settings
+Origin: {{ORIGIN}}
+Content-Type: application/json
+
+{ "hideIpInCalls": true }
+
+### Log out every other device
+POST {{API}}/api/settings/logout-others
+Origin: {{ORIGIN}}
+
 ### Current user
 GET {{API}}/api/account/me
-Authorization: Bearer {{login.response.body.$.data}}
+
+### Log out
+POST {{API}}/api/account/logout
+Origin: {{ORIGIN}}

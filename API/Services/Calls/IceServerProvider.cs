@@ -14,13 +14,17 @@ namespace API.Services.Calls;
 /// </summary>
 public sealed class IceServerProvider(IOptions<WebRtcOptions> options, TimeProvider clock)
 {
-    public IReadOnlyList<IceServerDto> GetFor(string userId)
+    public bool RelayAvailable => options.Value.GetTurnUrls().Length > 0;
+
+    /// <param name="userId">Embedded in the TURN credentials.</param>
+    /// <param name="relayOnly">Leaves out STUN, whose only job is to discover the public IP address.</param>
+    public IReadOnlyList<IceServerDto> GetFor(string userId, bool relayOnly = false)
     {
         var o = options.Value;
         var servers = new List<IceServerDto>();
 
         var stun = o.GetStunUrls();
-        if (stun.Length > 0)
+        if (stun.Length > 0 && !relayOnly)
         {
             servers.Add(new IceServerDto(stun, null, null));
         }

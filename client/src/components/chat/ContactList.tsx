@@ -12,16 +12,16 @@ export function ContactList({ className }: { className?: string }) {
         const q = query.trim().toLowerCase();
         if (!q) return state.contacts;
         return state.contacts.filter(
-            (c) => c.userName.toLowerCase().includes(q) || (c.fullName ?? "").toLowerCase().includes(q),
+            (c) => c.userName.toLowerCase().includes(q),
         );
     }, [state.contacts, query]);
 
     const onlineCount = state.contacts.filter((c) => c.isOnline).length;
 
     return (
-        <aside className={cn("bevel-inset flex-col min-h-0", className)} aria-label="Contacts">
+        <aside className={cn("bevel-inset flex-col min-h-0", className)} aria-label="People">
             <div className="flex items-center justify-between px-3 py-2 border-b-2 border-border bg-surface font-small-pixel text-[10px] uppercase">
-                <span>Contacts</span>
+                <span>People</span>
                 <span className="text-text-muted">{onlineCount} online</span>
             </div>
 
@@ -31,17 +31,17 @@ export function ContactList({ className }: { className?: string }) {
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search..."
-                    aria-label="Search contacts"
+                    aria-label="Search people"
                     className="input-field text-lg py-1"
                 />
             </div>
 
             <ul className="flex-1 overflow-y-auto">
                 {!state.contactsLoaded && (
-                    <li className="px-3 py-4 text-text-muted">Loading contacts...</li>
+                    <li className="px-3 py-4 text-text-muted">Loading...</li>
                 )}
                 {state.contactsLoaded && state.contacts.length === 0 && (
-                    <li className="px-3 py-4 text-text-muted">No other users yet. Register a second account to start chatting.</li>
+                    <li className="px-3 py-4 text-text-muted">Nobody else has joined yet.</li>
                 )}
                 {state.contactsLoaded && state.contacts.length > 0 && contacts.length === 0 && (
                     <li className="px-3 py-4 text-text-muted">No matches.</li>
@@ -70,10 +70,10 @@ export function ContactList({ className }: { className?: string }) {
 
                                 <div className="min-w-0 flex-1 leading-tight">
                                     <p className={cn("truncate", showBadge && "font-bold")}>
-                                        {contact.fullName || contact.userName}
+                                        {contact.userName}
                                     </p>
                                     <p className={cn("truncate text-base", typing ? "text-text-main italic" : "text-text-muted")}>
-                                        {typing ? "typing..." : `@${contact.userName}`}
+                                        {typing ? "typing..." : contact.isOnline ? "Online" : "Offline"}
                                     </p>
                                 </div>
 
