@@ -11,10 +11,10 @@ export function CallButtons({ contact }: { contact: Contact }) {
     const unavailable =
         state.connection !== "connected" ? "You're offline"
         : isBusy(call.phase) ? "You're already in a call"
-        : !contact.isOnline ? `${contact.fullName || contact.userName} is offline`
+        : !contact.isOnline ? `${contact.userName} is offline`
         : null;
 
-    const peer = { id: contact.id, userName: contact.userName, fullName: contact.fullName, profilePicture: contact.profilePicture };
+    const peer = { id: contact.id, userName: contact.userName, profilePicture: contact.profilePicture };
 
     return (
         <div className="ml-auto flex items-center gap-2 shrink-0">

@@ -77,10 +77,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
     }, [hub, finish]);
 
     const createPeer = useCallback(async (s: Session): Promise<RTCPeerConnection | null> => {
-        const iceServers = await hub.invoke<RTCIceServer[]>("GetIceServers");
+        // Fetched for every call: short-lived TURN credentials, and "relay" only if the user hides their IP.
+        const config = await hub.invoke<RTCConfiguration>("GetRtcConfig");
         if (session.current !== s || !s.local) return null;
 
-        const pc = new RTCPeerConnection({ iceServers });
+        const pc = new RTCPeerConnection(config);
         s.pc = pc;
         s.local.getTracks().forEach((track) => pc.addTrack(track, s.local!));
         // A caller without a camera still wants the callee's video: without this the offer has no video
@@ -194,7 +195,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
             if (!(await createPeer(s))) return;
             await hub.invoke("AcceptCall", s.callId);
         } catch (err) {
-            if (session.current === s) finish(getHubErrorMessage(err, "Couldn't answer the call."));
+            if (session.current !== s) return;
+            hub.invoke("RejectCall", s.callId).catch(ignore); // don't leave the caller ringing
+            finish(getHubErrorMessage(err, "Couldn't answer the call."));
         }
     }, [hub, finish, createPeer]);
 
@@ -234,7 +237,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     useEffect(() => {
         const peerName = () => {
             const peer = callRef.current.peer;
-            return peer ? peer.fullName || peer.userName : "They";
+            return peer ? peer.userName : "They";
         };
 
         const onAccepted = async (callId: string) => {

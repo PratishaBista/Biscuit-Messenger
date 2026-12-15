@@ -1,6 +1,7 @@
 using System.Text.Json;
 using API.DTOs;
 using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 
@@ -35,11 +36,13 @@ public sealed class HubClient : IAsyncDisposable
     private readonly Lock _lock = new();
     private readonly List<ReceivedEvent> _received = [];
     private TaskCompletionSource _changed = NewSignal();
+    private readonly TaskCompletionSource _closed = NewSignal();
 
     private HubClient(ApiFixture api, HubConnection connection)
     {
         _api = api;
         _connection = connection;
+        connection.Closed += _ => { _closed.TrySetResult(); return Task.CompletedTask; };
         foreach (var (name, types) in Events)
         {
             connection.On(name, types, args =>
@@ -53,27 +56,33 @@ public sealed class HubClient : IAsyncDisposable
     public HubConnectionState State => _connection.State;
 
     /// <summary>Connects and returns once the server has finished OnConnectedAsync.</summary>
-    public static async Task<HubClient> ConnectAsync(ApiFixture api, string? token)
+    public static async Task<HubClient> ConnectAsync(ApiFixture api, string? cookie)
     {
-        var client = new HubClient(api, Build(api, token));
+        var client = new HubClient(api, Build(api, cookie));
         await client._connection.StartAsync(TestContext.Current.CancellationToken);
         // StartAsync returns at the handshake. Invocations only run after OnConnectedAsync, so this waits for it.
-        await client.InvokeAsync<IceServerDto[]>("GetIceServers");
+        await client.InvokeAsync<RtcConfigDto>("GetRtcConfig");
         return client;
     }
 
-    public static HubConnection Build(ApiFixture api, string? token) =>
+    /// <summary>Waits until the server has closed this connection.</summary>
+    public Task ClosedAsync() => _closed.Task.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+
+    public static HubConnection Build(WebApplicationFactory<Program> api, string? cookie, string? origin = ApiFixture.Origin) =>
         new HubConnectionBuilder()
             .WithUrl("https://localhost/hubs/chat", HttpTransportType.WebSockets, o =>
             {
-                o.AccessTokenProvider = () => Task.FromResult(token);
+                if (cookie is not null) o.Headers["Cookie"] = cookie;
+                if (origin is not null) o.Headers["Origin"] = origin;
                 o.HttpMessageHandlerFactory = _ => api.Server.CreateHandler();
                 o.WebSocketFactory = async (context, ct) =>
                 {
-                    // Like a browser: the token travels in the query string, not in a header.
-                    var separator = string.IsNullOrEmpty(context.Uri.Query) ? "?" : "&";
-                    var uri = new Uri($"{context.Uri}{separator}access_token={Uri.EscapeDataString(token ?? "")}");
-                    return await api.Server.CreateWebSocketClient().ConnectAsync(uri, ct);
+                    var client = api.Server.CreateWebSocketClient();
+                    client.ConfigureRequest = request =>
+                    {
+                        foreach (var (name, value) in o.Headers) request.Headers[name] = value;
+                    };
+                    return await client.ConnectAsync(context.Uri, ct);
                 };
             })
             .Build();

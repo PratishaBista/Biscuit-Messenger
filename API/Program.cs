@@ -3,13 +3,16 @@ using API.Common;
 using API.Configuration;
 using API.Data;
 using API.Endpoints;
+using API.Extensions;
 using API.Hubs;
 using API.Models;
-using API.Services;
+using API.Security;
 using API.Services.Calls;
 using API.Services.Presence;
+using API.Services.Sessions;
 using API.Services.Storage;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
@@ -17,7 +20,6 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
-using Microsoft.IdentityModel.Tokens;
 
 // Local development convenience: pull variables from a git-ignored .env file (never overrides real env vars).
 DotEnv.Load();
@@ -26,15 +28,20 @@ var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
 
 // ---------- Configuration (fail fast on startup if anything required is missing) ----------
-builder.Services.AddOptions<JwtOptions>()
-    .Bind(config.GetSection(JwtOptions.SectionName))
+var sessionOptions = config.GetSection(LoginSessionOptions.SectionName).Get<LoginSessionOptions>() ?? new LoginSessionOptions();
+builder.Services.AddOptions<LoginSessionOptions>()
+    .Bind(config.GetSection(LoginSessionOptions.SectionName))
     .ValidateDataAnnotations()
-    .Validate(JwtOptions.HasUsableKey, "Jwt:SecretKey must be set (env Jwt__SecretKey), at least 32 bytes, and not the placeholder value.")
     .ValidateOnStart();
 
 builder.Services.AddOptions<FrontendOptions>()
     .Bind(config.GetSection(FrontendOptions.SectionName))
     .Validate(o => o.GetOrigins().Length > 0, "Frontend:Origin must be set (env Frontend__Origin).")
+    .ValidateOnStart();
+
+builder.Services.AddOptions<RegistrationOptions>()
+    .Bind(config.GetSection(RegistrationOptions.SectionName))
+    .Validate(RegistrationOptions.HasUsableInviteCode, $"Registration:InviteCode (env Registration__InviteCode) must be at least {RegistrationOptions.MinInviteCodeLength} characters, or empty for open registration.")
     .ValidateOnStart();
 
 builder.Services.AddOptions<StorageOptions>().Bind(config.GetSection(StorageOptions.SectionName));
@@ -77,53 +84,43 @@ builder.Services.AddIdentityCore<AppUser>(o =>
     .AddEntityFrameworkStores<AppDbContext>()
     .AddDefaultTokenProviders();
 
-// ---------- Authentication ----------
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+// ---------- Authentication (ADR-0007) ----------
+// An encrypted HttpOnly cookie that refers to a session row. The row is checked on every request, so logout
+// takes effect immediately.
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("webrtc-signalr");
+if (!string.IsNullOrWhiteSpace(sessionOptions.KeysPath))
+{
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(sessionOptions.KeysPath));
+}
 
-// Configured from validated JwtOptions instead of reading raw configuration.
-builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
-    .Configure<IOptions<JwtOptions>, IHostEnvironment>((options, jwtOptions, env) =>
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(o =>
     {
-        var jwt = jwtOptions.Value;
-        options.RequireHttpsMetadata = !env.IsDevelopment();
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(jwt.GetSigningKeyBytes()),
-            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
-            ValidateIssuer = true,
-            ValidIssuer = jwt.Issuer,
-            ValidateAudience = true,
-            ValidAudience = jwt.Audience,
-            ValidateLifetime = true,
-            ClockSkew = TimeSpan.FromMinutes(1),
-        };
+        // __Host- makes browsers insist on Secure, Path=/ and no Domain, so a sibling subdomain can't plant one.
+        // The dev server is plain http://localhost, where browsers don't accept that prefix.
+        var isDevelopment = builder.Environment.IsDevelopment();
+        o.Cookie.Name = isDevelopment ? "session" : "__Host-session";
+        o.Cookie.SecurePolicy = isDevelopment ? CookieSecurePolicy.None : CookieSecurePolicy.Always;
+        o.Cookie.HttpOnly = true;
+        o.Cookie.SameSite = SameSiteMode.Strict;
+        o.Cookie.Path = "/";
+        o.ExpireTimeSpan = TimeSpan.FromDays(sessionOptions.LifetimeDays);
+        o.SlidingExpiration = false;
 
-        // Browsers can't set headers on WebSocket requests, so SignalR sends the token in the query
-        // string. Accept it there ONLY for hub endpoints. Proxies must not log query strings.
-        options.Events = new JwtBearerEvents
+        // This is an API: answer with status codes, not redirects to a login page.
+        o.Events.OnRedirectToLogin = context => { context.Response.StatusCode = StatusCodes.Status401Unauthorized; return Task.CompletedTask; };
+        o.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; };
+        o.Events.OnValidatePrincipal = async context =>
         {
-            OnMessageReceived = context =>
+            var sessions = context.HttpContext.RequestServices.GetRequiredService<SessionService>();
+            if (context.Principal?.FindSessionId() is not { } id || !await sessions.IsActiveAsync(id))
             {
-                var accessToken = context.Request.Query["access_token"];
-                if (!string.IsNullOrEmpty(accessToken) && context.HttpContext.Request.Path.StartsWithSegments("/hubs"))
-                {
-                    context.Token = accessToken;
-                }
-                return Task.CompletedTask;
-            },
+                context.RejectPrincipal();
+            }
         };
     });
 
 builder.Services.AddAuthorization();
-
-// ---------- CORS ----------
-var allowedOrigins = config.GetSection(FrontendOptions.SectionName).Get<FrontendOptions>()?.GetOrigins() ?? [];
-builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
-    .WithOrigins(allowedOrigins)
-    .AllowAnyHeader()
-    .AllowAnyMethod()
-    .AllowCredentials())); // SignalR negotiation needs credentials mode
 
 // ---------- Rate limiting (per client IP on auth endpoints) ----------
 builder.Services.AddRateLimiter(o =>
@@ -143,7 +140,8 @@ builder.Services.AddHealthChecks()
 
 // ---------- Application services ----------
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddScoped<TokenService>();
+builder.Services.AddScoped<SessionService>();
+builder.Services.AddSingleton<SessionConnections>();
 builder.Services.AddSingleton<IFileStorage, LocalFileStorage>();
 builder.Services.AddSingleton<IPresenceTracker, PresenceTracker>();
 builder.Services.AddSingleton<ICallTracker, CallTracker>();
@@ -189,13 +187,14 @@ app.UseStaticFiles(new StaticFileOptions
     RequestPath = storage.RequestPath,
 });
 
-app.UseCors();
+app.UseMiddleware<OriginCheckMiddleware>();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapHub<ChatHub>("/hubs/chat");
+app.MapHub<ChatHub>("/hubs/chat", o => o.CloseOnAuthenticationExpiration = true);
 app.MapAccountEndpoint();
+app.MapSettingsEndpoint();
 
 // Liveness: the process is up. Readiness: dependencies (PostgreSQL) are reachable.
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();

@@ -1,9 +1,10 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using API.Data;
+using API.DTOs;
 using API.Hubs;
 using API.Models;
-using API.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
@@ -30,10 +31,9 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
 {
     // Random per run, so no credential-like values live in the repository.
     public static readonly string Password = $"Aa1!{Guid.NewGuid():N}"; // meets the password policy
-    public static readonly string JwtKey = NewSecret();
-    public static readonly string TurnSecret = NewSecret();
+    public static readonly string TurnSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
-    public static string NewSecret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+    public const string Origin = "https://app.test";
 
     /// <summary>Sets the client IP the API sees, so tests don't share one auth rate-limit bucket.</summary>
     private const string ClientIpHeader = "X-Test-Client-Ip";
@@ -56,38 +56,46 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseEnvironment("Testing");
         builder.ConfigureLogging(l => l.ClearProviders()); // rejected calls are expected here; keep the output readable
         builder.UseSetting("ConnectionStrings:DefaultConnection", _postgres.GetConnectionString());
-        builder.UseSetting("Jwt:SecretKey", JwtKey);
-        builder.UseSetting("Frontend:Origin", "http://localhost:5173");
+        builder.UseSetting("Frontend:Origin", Origin);
         builder.UseSetting("Storage:LocalPath", _uploads);
         builder.UseSetting("WebRtc:TurnUrls", "turn:turn.test:3478");
         builder.UseSetting("WebRtc:TurnSecret", TurnSecret);
         builder.ConfigureServices(s => s.AddSingleton<IStartupFilter, ClientIpStartupFilter>());
     }
 
-    /// <summary>An HTTP client with its own client IP.</summary>
-    public HttpClient CreateApiClient()
+    /// <summary>Like one browser on our site: its own client IP, our Origin, and (by default) a cookie jar.</summary>
+    public HttpClient CreateApiClient(bool handleCookies = true)
     {
-        var client = CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        var client = CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = handleCookies });
+        client.DefaultRequestHeaders.Add("Origin", Origin);
         var n = Interlocked.Increment(ref _lastIp);
         client.DefaultRequestHeaders.Add(ClientIpHeader, $"10.0.{n / 250}.{n % 250 + 1}");
         return client;
     }
 
-    /// <summary>Creates a user directly, without going through the rate-limited endpoint.</summary>
+    /// <summary>Logs in through the API and returns the session cookie ("name=value").</summary>
+    public async Task<string> LoginAsync(string userName)
+    {
+        var response = await CreateApiClient(handleCookies: false)
+            .PostAsJsonAsync("/api/account/login", new LoginDto(userName, Password), TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        return Assert.Single(response.Headers.GetValues("Set-Cookie")).Split(';')[0];
+    }
+
+    /// <summary>Creates a user and logs them in.</summary>
     public async Task<TestUser> CreateUserAsync(string prefix = "user")
     {
         using var scope = Services.CreateScope();
         var name = $"{prefix}-{Guid.NewGuid():N}"[..24];
-        var user = new AppUser { UserName = name, Email = $"{name}@example.test", FullName = $"{prefix} Test" };
+        var user = new AppUser { UserName = name, Email = $"{name}@example.test" };
 
         var result = await scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>().CreateAsync(user, Password);
         Assert.True(result.Succeeded, string.Join(" ", result.Errors.Select(e => e.Description)));
 
-        var token = scope.ServiceProvider.GetRequiredService<TokenService>().GenerateToken(user);
-        return new TestUser(user.Id, name, user.Email, token);
+        return new TestUser(user.Id, name, user.Email, await LoginAsync(name));
     }
 
-    public Task<HubClient> ConnectAsync(TestUser user) => HubClient.ConnectAsync(this, user.Token);
+    public Task<HubClient> ConnectAsync(TestUser user) => HubClient.ConnectAsync(this, user.Cookie);
 
     public async Task<T> WithDbAsync<T>(Func<AppDbContext, Task<T>> query)
     {
@@ -124,4 +132,4 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
     }
 }
 
-public sealed record TestUser(string Id, string UserName, string Email, string Token);
+public sealed record TestUser(string Id, string UserName, string Email, string Cookie);

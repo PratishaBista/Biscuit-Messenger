@@ -1,9 +1,9 @@
 /** Shapes exchanged with ChatHub (camelCase JSON). Keep in sync with API/DTOs. */
 
+/** Any other user: everyone can message everyone, there is no contact request. */
 export interface Contact {
     id: string;
     userName: string;
-    fullName: string | null;
     profilePicture: string | null;
     isOnline: boolean;
     /** Messages from this contact that the current user hasn't read. */

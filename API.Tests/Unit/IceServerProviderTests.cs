@@ -24,6 +24,15 @@ public sealed class IceServerProviderTests
     }
 
     [Fact]
+    public void Relay_only_leaves_out_stun()
+    {
+        var provider = Create(new WebRtcOptions { TurnUrls = "turn:t", TurnSecret = Secret });
+        Assert.True(provider.RelayAvailable);
+        Assert.Equal(["turn:t"], Assert.Single(provider.GetFor("ann", relayOnly: true)).Urls);
+        Assert.False(Create(new WebRtcOptions()).RelayAvailable);
+    }
+
+    [Fact]
     public void Turn_credentials_follow_the_coturn_rest_scheme()
     {
         var servers = Create(new WebRtcOptions { TurnUrls = "turn:t", TurnSecret = Secret, TurnCredentialLifetimeMinutes = 60 }).GetFor("ann");
@@ -44,12 +53,4 @@ public sealed class IceServerProviderTests
     [InlineData("turn:t", Secret, true)]
     public void Turn_needs_a_real_secret(string urls, string secret, bool valid) =>
         Assert.Equal(valid, WebRtcOptions.HasUsableTurnSecret(new WebRtcOptions { TurnUrls = urls, TurnSecret = secret }));
-
-    [Theory]
-    [InlineData("", false)]
-    [InlineData("too-short", false)]
-    [InlineData("change-me-0123456789-0123456789-0123456789", false)]
-    [InlineData(Secret, true)]
-    public void Jwt_needs_a_real_key(string key, bool valid) =>
-        Assert.Equal(valid, JwtOptions.HasUsableKey(new JwtOptions { SecretKey = key }));
 }
