@@ -2,6 +2,7 @@ import { ArrowLeft } from "lucide-react";
 import { BlockButton } from "./BlockButton";
 import { useChat } from "../../context/chat";
 import type { Conversation as ConversationState } from "../../context/chatReducer";
+import { describeStatus } from "../../lib/format";
 import type { Contact } from "../../types/chat";
 import { UserAvatar } from "../ui/UserAvatar";
 import { CallButtons } from "../call/CallButtons";
@@ -36,7 +37,7 @@ export function Conversation({ contact }: { contact: Contact }) {
                 <div className="min-w-0 leading-tight">
                     <p className="truncate">{name}</p>
                     <p className="truncate text-base text-text-muted">
-                        {typing ? "typing..." : contact.isBlocked ? "Blocked" : contact.isOnline ? "Online" : "Offline"}
+                        {typing ? "typing..." : describeStatus(contact)}
                     </p>
                 </div>
                 <div className="ml-auto flex items-center gap-2 shrink-0">

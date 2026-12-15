@@ -35,9 +35,9 @@ public sealed class SettingsTests(ApiFixture api)
         await using var annTab = await api.ConnectAsync(ann);
         await using var bobTab = await api.ConnectAsync(bob);
         Assert.Equal("all", (await annTab.InvokeAsync<RtcConfigDto>("GetRtcConfig")).IceTransportPolicy);
-        Assert.Equal(new SettingsDto(false, true), await ReadSettingsAsync(await ClientFor(ann.Cookie).GetAsync("/api/settings", Ct)));
+        Assert.Equal(new SettingsDto(false, true, true, true), await ReadSettingsAsync(await ClientFor(ann.Cookie).GetAsync("/api/settings", Ct)));
 
-        await ReadSettingsAsync(await ClientFor(ann.Cookie).PutAsJsonAsync("/api/settings", new UpdateSettingsDto(true), Ct));
+        await ReadSettingsAsync(await ClientFor(ann.Cookie).PatchAsJsonAsync("/api/settings", new UpdateSettingsDto(true), Ct));
 
         // Applies to tabs that were already open.
         var config = await annTab.InvokeAsync<RtcConfigDto>("GetRtcConfig");
@@ -58,7 +58,7 @@ public sealed class SettingsTests(ApiFixture api)
         var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")).Split(';')[0];
         http.DefaultRequestHeaders.Add("Cookie", cookie);
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await http.PutAsJsonAsync("/api/settings", new UpdateSettingsDto(true), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await http.PatchAsJsonAsync("/api/settings", new UpdateSettingsDto(true), Ct)).StatusCode);
 
         // Turned on earlier, and the relay was removed since.
         await api.WithDbAsync(db => db.Users.Where(u => u.Id == ann.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.HideIpInCalls, true), Ct));
@@ -132,7 +132,7 @@ public sealed class SettingsTests(ApiFixture api)
     {
         var http = ClientFor(null);
         Assert.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync("/api/settings", Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await http.PutAsJsonAsync("/api/settings", new UpdateSettingsDto(false), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await http.PatchAsJsonAsync("/api/settings", new UpdateSettingsDto(false), Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await http.PostAsJsonAsync("/api/settings/password", new ChangePasswordDto("a", "b"), Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await http.PostAsync("/api/settings/logout-others", null, Ct)).StatusCode);
     }

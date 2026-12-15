@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useChat } from "../../context/chat";
 import { cn } from "../../lib/utils";
 import { UserAvatar } from "../ui/UserAvatar";
+import { describeStatus } from "../../lib/format";
 import { PresenceDot } from "./PresenceDot";
 
 export function ContactList({ className }: { className?: string }) {
@@ -14,13 +15,14 @@ export function ContactList({ className }: { className?: string }) {
         return matches.sort((a, b) => Number(a.isBlocked) - Number(b.isBlocked)); // blocked people last
     }, [state.contacts, query]);
 
+    const hidingStatus = state.contacts.some((c) => c.isOnline === null);
     const onlineCount = state.contacts.filter((c) => c.isOnline).length;
 
     return (
         <aside className={cn("bevel-inset flex-col min-h-0", className)} aria-label="People">
             <div className="flex items-center justify-between px-3 py-2 border-b-2 border-border bg-surface font-small-pixel text-[10px] uppercase">
                 <span>People</span>
-                <span className="text-text-muted">{onlineCount} online</span>
+                <span className="text-text-muted">{hidingStatus ? "You're hidden" : `${onlineCount} online`}</span>
             </div>
 
             <div className="p-2 border-b border-border/40">
@@ -71,7 +73,7 @@ export function ContactList({ className }: { className?: string }) {
                                         {contact.userName}
                                     </p>
                                     <p className={cn("truncate text-base", typing ? "text-text-main italic" : "text-text-muted")}>
-                                        {typing ? "typing..." : contact.isBlocked ? "Blocked" : contact.isOnline ? "Online" : "Offline"}
+                                        {typing ? "typing..." : describeStatus(contact)}
                                     </p>
                                 </div>
 

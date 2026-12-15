@@ -19,6 +19,7 @@ import { api } from "../../services/api";
 export default function Settings() {
     const { user } = useAuth();
     const { selectContact } = useChat();
+    const { error, ...account } = useAccountSettings();
 
     // An open conversation counts as being read, and it isn't on screen here.
     useEffect(() => selectContact(null), [selectContact]);
@@ -39,7 +40,9 @@ export default function Settings() {
                         <p className="break-all">Email: {user?.email}</p>
                         <p className="text-base text-text-muted">Other people see your username, never your email.</p>
                     </Section>
-                    <ConnectionMode />
+                    <ErrorMessage message={error} />
+                    <Privacy {...account} />
+                    <ConnectionMode {...account} />
                     <NerdStatsSetting />
                     <BlockedPeople />
                     <ChangePassword />
@@ -59,28 +62,30 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     );
 }
 
-interface CallSettings {
+interface AccountSettings {
     hideIpInCalls: boolean;
+    showOnlineStatus: boolean;
+    sendReadReceipts: boolean;
     relayAvailable: boolean;
 }
 
-/** Always relay is stored as hideIpInCalls: hiding the IP address is what it is for. */
-function ConnectionMode() {
-    const [settings, setSettings] = useState<CallSettings | null>(null);
+/** Settings stored on the account, so they apply on every device. */
+function useAccountSettings() {
+    const [settings, setSettings] = useState<AccountSettings | null>(null);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
 
     useEffect(() => {
         api.get("/settings")
             .then((response) => setSettings(response.data.data))
-            .catch((err) => setError(getErrorMessage(err, "Couldn't load your call settings.")));
+            .catch((err) => setError(getErrorMessage(err, "Couldn't load your settings.")));
     }, []);
 
-    const save = async (hideIpInCalls: boolean) => {
+    const save = async (change: Partial<Omit<AccountSettings, "relayAvailable">>) => {
         setSaving(true);
         setError("");
         try {
-            const response = await api.put("/settings", { hideIpInCalls });
+            const response = await api.patch("/settings", change);
             setSettings(response.data.data);
         } catch (err) {
             setError(getErrorMessage(err, "Couldn't save. Try again."));
@@ -89,16 +94,39 @@ function ConnectionMode() {
         }
     };
 
+    return { settings, locked: !settings || saving, error, save: (change: Parameters<typeof save>[0]) => void save(change) };
+}
+
+type AccountSettingsProps = Omit<ReturnType<typeof useAccountSettings>, "error">;
+
+function Privacy({ settings, locked, save }: AccountSettingsProps) {
+    return (
+        <Section title="Privacy">
+            <fieldset disabled={locked} className="space-y-3">
+                <Choice type="checkbox" label="Show when I'm online" checked={settings?.showOnlineStatus ?? false} onChange={(on) => save({ showOnlineStatus: on })}>
+                    Turn this off and you look offline to everyone, and nobody sees you typing. You won't see who else is
+                    online either. People can still message and call you, so someone who calls could tell that you're there.
+                </Choice>
+                <Choice type="checkbox" label="Send read receipts" checked={settings?.sendReadReceipts ?? false} onChange={(on) => save({ sendReadReceipts: on })}>
+                    Turn this off and people can't tell that you read their messages. You won't get receipts from them either.
+                </Choice>
+            </fieldset>
+        </Section>
+    );
+}
+
+/** Always relay is stored as hideIpInCalls: hiding the IP address is what it is for. */
+function ConnectionMode({ settings, locked, save }: AccountSettingsProps) {
     const alwaysRelay = settings?.hideIpInCalls ?? false;
 
     return (
         <Section title="How calls connect">
-            <fieldset disabled={!settings || saving} className="space-y-3">
-                <Choice type="radio" name="mode" label="Automatic" checked={settings !== null && !alwaysRelay} onChange={() => void save(false)}>
+            <fieldset disabled={locked} className="space-y-3">
+                <Choice type="radio" name="mode" label="Automatic" checked={settings !== null && !alwaysRelay} onChange={() => save({ hideIpInCalls: false })}>
                     Connects directly when it can, and through a relay when the network blocks that. Fastest, but the
                     other person could see your IP address.
                 </Choice>
-                <Choice type="radio" name="mode" label="Always relay" checked={alwaysRelay} disabled={settings?.relayAvailable === false} onChange={() => void save(true)}>
+                <Choice type="radio" name="mode" label="Always relay" checked={alwaysRelay} disabled={settings?.relayAvailable === false} onChange={() => save({ hideIpInCalls: true })}>
                     Always goes through our TURN relay, which hides your IP address from the other person. Adds a
                     little delay.
                 </Choice>
@@ -110,7 +138,6 @@ function ConnectionMode() {
                         : "Always relay isn't available: this server has no relay set up."}
                 </p>
             )}
-            <ErrorMessage message={error} />
         </Section>
     );
 }

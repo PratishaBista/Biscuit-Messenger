@@ -143,6 +143,7 @@ builder.Services.AddHealthChecks()
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<SessionService>();
 builder.Services.AddScoped<BlockService>();
+builder.Services.AddScoped<PresenceAnnouncer>();
 builder.Services.AddSingleton<SessionConnections>();
 builder.Services.AddSingleton<IFileStorage, LocalFileStorage>();
 builder.Services.AddSingleton<IPresenceTracker, PresenceTracker>();
