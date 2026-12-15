@@ -25,6 +25,7 @@ export type ChatAction =
     | { type: "connection"; status: ConnectionStatus }
     | { type: "contactsLoaded"; contacts: Contact[] }
     | { type: "presence"; userId: string; isOnline: boolean }
+    | { type: "blockChanged"; userId: string; isBlocked: boolean }
     | { type: "select"; userId: string | null }
     | { type: "historyLoading"; userId: string }
     | { type: "historyLoaded"; userId: string; page: MessagePage; older: boolean }
@@ -124,6 +125,13 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
             return {
                 ...updateContact(state, action.userId, (c) => ({ ...c, isOnline: action.isOnline })),
                 typing: action.isOnline ? state.typing : withoutTyping(state.typing, action.userId),
+            };
+
+        case "blockChanged":
+            // Presence follows in its own events.
+            return {
+                ...updateContact(state, action.userId, (c) => ({ ...c, isBlocked: action.isBlocked, unreadCount: action.isBlocked ? 0 : c.unreadCount })),
+                typing: withoutTyping(state.typing, action.userId),
             };
 
         case "select":

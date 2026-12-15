@@ -3,6 +3,7 @@ using API.Data;
 using API.DTOs;
 using API.Extensions;
 using API.Models;
+using API.Services.Blocks;
 using API.Services.Calls;
 using API.Services.Presence;
 using API.Services.Sessions;
@@ -27,7 +28,7 @@ namespace API.Hubs;
 ///   MessagesRead(readerId, otherUserId)  readerId has read everything otherUserId sent them
 ///   UserTyping(userId)            that user is typing to you
 ///
-/// Calls (WebRTC signaling) are in ChatHub.Calls.cs.
+/// Calls (WebRTC signaling) are in ChatHub.Calls.cs, blocking in ChatHub.Blocks.cs.
 /// </summary>
 [Authorize]
 public partial class ChatHub(
@@ -36,6 +37,7 @@ public partial class ChatHub(
     ICallTracker calls,
     IceServerProvider iceServers,
     SessionService sessions,
+    BlockService blocks,
     SessionConnections sessionConnections,
     TimeProvider clock,
     ILogger<ChatHub> logger) : Hub
@@ -68,7 +70,7 @@ public partial class ChatHub(
 
         if (cameOnline)
         {
-            await Clients.Others.SendAsync("UserOnline", userId);
+            await (await PresenceAudience(userId)).SendAsync("UserOnline", userId);
         }
 
         logger.LogInformation("User {UserId} connected ({ConnectionId})", userId, Context.ConnectionId);
@@ -87,7 +89,7 @@ public partial class ChatHub(
 
         if (wentOffline)
         {
-            await Clients.Others.SendAsync("UserOffline", userId);
+            await (await PresenceAudience(userId)).SendAsync("UserOffline", userId);
         }
 
         if (exception is null)
@@ -115,6 +117,8 @@ public partial class ChatHub(
                 u.Id,
                 u.UserName,
                 u.ProfileImage,
+                IsBlocked = db.Blocks.Any(b => b.BlockerId == me && b.BlockedId == u.Id),
+                BlockedMe = db.Blocks.Any(b => b.BlockerId == u.Id && b.BlockedId == me),
                 Unread = db.Messages.Count(m => m.ReceiverId == me && m.SenderId == u.Id && !m.IsRead),
             })
             .ToListAsync();
@@ -122,7 +126,8 @@ public partial class ChatHub(
         var online = presence.GetOnlineUserIds();
 
         return users
-            .Select(u => new OnlineUserDto(u.Id, u.UserName!, u.ProfileImage, online.Contains(u.Id), u.Unread))
+            .Select(u => new OnlineUserDto(u.Id, u.UserName!, u.ProfileImage,
+                IsOnline: online.Contains(u.Id) && !u.IsBlocked && !u.BlockedMe, UnreadCount: u.IsBlocked ? 0 : u.Unread, u.IsBlocked))
             .OrderByDescending(u => u.IsOnline)
             .ThenBy(u => u.UserName)
             .ToList();
@@ -184,7 +189,9 @@ public partial class ChatHub(
 
         if (marked > 0)
         {
-            await Clients.Users(otherUserId, me).SendAsync("MessagesRead", me, otherUserId);
+            // My other tabs always need to know. The sender only gets a read receipt if we're still in contact.
+            string[] recipients = await blocks.GetStateAsync(me, otherUserId) == BlockState.None ? [otherUserId, me] : [me];
+            await Clients.Users(recipients).SendAsync("MessagesRead", me, otherUserId);
         }
     }
 
@@ -214,6 +221,14 @@ public partial class ChatHub(
         if (!await db.Users.AnyAsync(u => u.Id == request.ReceiverId))
             throw new HubException("Recipient not found.");
 
+        switch (await blocks.GetStateAsync(me, request.ReceiverId))
+        {
+            case BlockState.ByMe:
+                throw new HubException("You blocked this person. Unblock them to send messages.");
+            case BlockState.ByThem:
+                throw new HubException("This person can't receive your messages.");
+        }
+
         var createdDate = TruncateToMicroseconds(clock.GetUtcNow().UtcDateTime);
 
         // Persist before notifying anyone. ON CONFLICT makes a concurrent retry of the same send (e.g. on a new
@@ -242,6 +257,7 @@ public partial class ChatHub(
     {
         var me = CurrentUserId;
         if (string.IsNullOrEmpty(recipientUserId) || recipientUserId == me) return;
+        if (await blocks.GetStateAsync(me, recipientUserId) != BlockState.None) return;
 
         await Clients.User(recipientUserId).SendAsync("UserTyping", me);
     }

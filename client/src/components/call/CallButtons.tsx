@@ -11,13 +11,14 @@ export function CallButtons({ contact }: { contact: Contact }) {
     const unavailable =
         state.connection !== "connected" ? "You're offline"
         : isBusy(call.phase) ? "You're already in a call"
+        : contact.isBlocked ? `You blocked ${contact.userName}`
         : !contact.isOnline ? `${contact.userName} is offline`
         : null;
 
     const peer = { id: contact.id, userName: contact.userName, profilePicture: contact.profilePicture };
 
     return (
-        <div className="ml-auto flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
             <button
                 type="button"
                 onClick={() => startCall(peer, "audio")}

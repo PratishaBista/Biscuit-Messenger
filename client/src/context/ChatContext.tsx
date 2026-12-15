@@ -141,6 +141,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         });
         connection.on("UserOffline", (userId: string) => dispatch({ type: "presence", userId, isOnline: false }));
 
+        connection.on("BlockChanged", (userId: string, isBlocked: boolean) => {
+            dispatch({ type: "blockChanged", userId, isBlocked });
+            if (!isBlocked) void refreshContacts(); // unread messages from before the block count again
+        });
+
         connection.on("ReceiveNewMessage", (message: ServerMessage) => {
             dispatch({ type: "messageReceived", message });
             if (message.senderId !== stateRef.current.me && !isKnownContact(message.senderId)) void refreshContacts();
@@ -281,6 +286,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         void deliver({ ...message, status: "sending" });
     }, [deliver]);
 
+    const setBlocked = useCallback(async (userId: string, blocked: boolean) => {
+        const connection = getConnected();
+        if (!connection) throw new Error("Not connected.");
+        await connection.invoke(blocked ? "BlockUser" : "UnblockUser", userId); // answers with BlockChanged, to every tab
+    }, [getConnected]);
+
     const notifyTyping = useCallback(() => {
         const userId = stateRef.current.activeId;
         const now = Date.now();
@@ -319,8 +330,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         reloadActive,
         sendMessage,
         retryMessage,
+        setBlocked,
         notifyTyping,
-    }), [hub, state, activeContact, selectContact, loadOlder, reloadActive, sendMessage, retryMessage, notifyTyping]);
+    }), [hub, state, activeContact, selectContact, loadOlder, reloadActive, sendMessage, retryMessage, setBlocked, notifyTyping]);
 
     return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }
