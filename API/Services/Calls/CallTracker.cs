@@ -45,6 +45,20 @@ public sealed class CallTracker(TimeProvider clock) : ICallTracker
         }
     }
 
+    public CallSession? TryReject(Guid callId, string calleeId)
+    {
+        lock (_lock)
+        {
+            if (!_calls.TryGetValue(callId, out var call) || call.CalleeId != calleeId || call.IsAccepted)
+            {
+                return null;
+            }
+
+            _calls.Remove(callId);
+            return call;
+        }
+    }
+
     public CallSession? Remove(Guid callId, string userId)
     {
         lock (_lock)
