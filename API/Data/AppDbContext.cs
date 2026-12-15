@@ -7,6 +7,7 @@ namespace API.Data;
 public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbContext<AppUser>(options)
 {
     public DbSet<Message> Messages => Set<Message>();
+    public DbSet<UserSession> Sessions => Set<UserSession>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -16,6 +17,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
         {
             user.Property(u => u.FullName).HasMaxLength(100);
             user.Property(u => u.ProfileImage).HasMaxLength(300);
+        });
+
+        builder.Entity<UserSession>(session =>
+        {
+            session.HasOne(s => s.User).WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<Message>(message =>

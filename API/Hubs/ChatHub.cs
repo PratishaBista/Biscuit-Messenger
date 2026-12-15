@@ -5,6 +5,7 @@ using API.Extensions;
 using API.Models;
 using API.Services.Calls;
 using API.Services.Presence;
+using API.Services.Sessions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -33,12 +34,15 @@ public partial class ChatHub(
     IPresenceTracker presence,
     ICallTracker calls,
     IceServerProvider iceServers,
+    SessionService sessions,
+    SessionConnections sessionConnections,
     TimeProvider clock,
     ILogger<ChatHub> logger) : Hub
 {
     public const int PageSize = 30;
 
     private string CurrentUserId => Context.User!.GetUserId();
+    private Guid CurrentSessionId => Context.User!.FindSessionId()!.Value; // the cookie handler rejects principals without one
 
     public override async Task OnConnectedAsync()
     {
@@ -49,12 +53,14 @@ public partial class ChatHub(
         // would count as their last connection and flap offline/online, and GetUsers from other users
         // would miss them.
         var cameOnline = presence.UserConnected(userId, Context.ConnectionId);
+        sessionConnections.Add(CurrentSessionId, Context);
 
-        // The token may outlive the account.
-        if (!await db.Users.AnyAsync(u => u.Id == userId))
+        // Checked again now that the connection is registered: a logout during the handshake would miss it.
+        if (!await sessions.IsActiveAsync(CurrentSessionId))
         {
             presence.UserDisconnected(userId, Context.ConnectionId);
-            logger.LogWarning("Rejecting hub connection for unknown user {UserId}", userId);
+            sessionConnections.Remove(CurrentSessionId, Context.ConnectionId);
+            logger.LogWarning("Rejecting hub connection for an ended session of user {UserId}", userId);
             Context.Abort();
             return;
         }
@@ -73,6 +79,7 @@ public partial class ChatHub(
         var userId = CurrentUserId;
 
         var wentOffline = presence.UserDisconnected(userId, Context.ConnectionId);
+        sessionConnections.Remove(CurrentSessionId, Context.ConnectionId);
 
         // A call can't outlive the tab that carries its signaling.
         await EndCallsForClosedConnection(userId, wentOffline);
@@ -94,7 +101,6 @@ public partial class ChatHub(
     public async Task<IReadOnlyList<OnlineUserDto>> GetUsers()
     {
         var me = CurrentUserId;
-        var baseUrl = Context.GetHttpContext()?.Request.GetPublicBaseUrl() ?? string.Empty;
 
         var users = await db.Users
             .AsNoTracking()
@@ -112,7 +118,7 @@ public partial class ChatHub(
         var online = presence.GetOnlineUserIds();
 
         return users
-            .Select(u => new OnlineUserDto(u.Id, u.UserName!, u.FullName, UserDto.ToAbsoluteUrl(u.ProfileImage, baseUrl), online.Contains(u.Id), u.Unread))
+            .Select(u => new OnlineUserDto(u.Id, u.UserName!, u.FullName, u.ProfileImage, online.Contains(u.Id), u.Unread))
             .OrderByDescending(u => u.IsOnline)
             .ThenBy(u => u.UserName)
             .ToList();
