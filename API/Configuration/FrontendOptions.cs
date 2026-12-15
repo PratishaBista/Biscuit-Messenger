@@ -1,6 +1,9 @@
 namespace API.Configuration;
 
-/// <summary>Browser origins allowed by CORS, bound from "Frontend" (env: Frontend__Origin). Comma-separated for several.</summary>
+/// <summary>
+/// Where the site is opened in the browser, bound from "Frontend" (env: Frontend__Origin). Comma-separated for several.
+/// Requests from other origins are refused, and links in emails point to the first one.
+/// </summary>
 public sealed class FrontendOptions
 {
     public const string SectionName = "Frontend";

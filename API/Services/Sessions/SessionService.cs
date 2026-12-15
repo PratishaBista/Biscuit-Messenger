@@ -63,6 +63,13 @@ public sealed class SessionService(
         foreach (var id in others) await RevokeAsync(id);
     }
 
+    /// <summary>Signs the user out everywhere.</summary>
+    public async Task EndAllSessionsAsync(string userId)
+    {
+        var all = await db.Sessions.Where(s => s.UserId == userId).Select(s => s.Id).ToListAsync();
+        foreach (var id in all) await RevokeAsync(id);
+    }
+
     public Task<bool> IsActiveAsync(Guid sessionId) =>
         db.Sessions.AnyAsync(s => s.Id == sessionId && s.ExpiresDate > Now);
 

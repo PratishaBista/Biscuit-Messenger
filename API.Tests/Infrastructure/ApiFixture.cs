@@ -5,13 +5,16 @@ using API.Data;
 using API.DTOs;
 using API.Hubs;
 using API.Models;
+using API.Services.Email;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Testcontainers.PostgreSql;
 
@@ -60,7 +63,23 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Storage:LocalPath", _uploads);
         builder.UseSetting("WebRtc:TurnUrls", "turn:turn.test:3478");
         builder.UseSetting("WebRtc:TurnSecret", TurnSecret);
+        builder.UseSetting("Email:Host", "smtp.test");
+        builder.UseSetting("Email:From", "Biscuit <no-reply@app.test>");
         builder.ConfigureServices(s => s.AddSingleton<IStartupFilter, ClientIpStartupFilter>());
+        builder.ConfigureTestServices(s => s.Replace(ServiceDescriptor.Singleton<IEmailSender>(Emails)));
+    }
+
+    /// <summary>Every email the API sent.</summary>
+    public EmailInbox Emails { get; } = new();
+
+    /// <summary>All emails sent to an address so far, including ones still queued when this is called.</summary>
+    public async Task<IReadOnlyList<EmailMessage>> EmailsToAsync(string address)
+    {
+        // The queue sends in order, so once this one arrives everything before it has too.
+        var marker = new EmailMessage($"{Guid.NewGuid():N}@marker.test", "marker", string.Empty);
+        Services.GetRequiredService<EmailQueue>().Enqueue(marker);
+        await Emails.WaitForAsync(marker, TestContext.Current.CancellationToken);
+        return Emails.To(address);
     }
 
     /// <summary>Like one browser on our site: its own client IP, our Origin, and (by default) a cookie jar.</summary>
@@ -82,12 +101,12 @@ public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
         return Assert.Single(response.Headers.GetValues("Set-Cookie")).Split(';')[0];
     }
 
-    /// <summary>Creates a user and logs them in.</summary>
+    /// <summary>Creates a user with a confirmed email and logs them in.</summary>
     public async Task<TestUser> CreateUserAsync(string prefix = "user")
     {
         using var scope = Services.CreateScope();
         var name = $"{prefix}-{Guid.NewGuid():N}"[..24];
-        var user = new AppUser { UserName = name, Email = $"{name}@example.test" };
+        var user = new AppUser { UserName = name, Email = $"{name}@example.test", EmailConfirmed = true };
 
         var result = await scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>().CreateAsync(user, Password);
         Assert.True(result.Succeeded, string.Join(" ", result.Errors.Select(e => e.Description)));

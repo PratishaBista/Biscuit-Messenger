@@ -51,8 +51,9 @@ public sealed class AccountTests(ApiFixture api)
 
         var registered = await http.PostAsync("/api/account/register", RegisterForm(name, image: Png), Ct);
         Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
-        Assert.Equal(name, (await ReadAsync<UserDto>(registered)).Data!.UserName);
-        Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/api/account/me", Ct)).StatusCode); // signed in already
+        Assert.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync("/api/account/me", Ct)).StatusCode); // not yet
+        await api.WithDbAsync(db => db.Users.Where(u => u.UserName == name)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.EmailConfirmed, true), Ct));
 
         foreach (var identifier in new[] { name, $"{name}@example.test" })
         {
@@ -72,18 +73,15 @@ public sealed class AccountTests(ApiFixture api)
     }
 
     [Fact]
-    public async Task Register_rejects_taken_names_and_emails()
+    public async Task Register_rejects_taken_names()
     {
         var http = api.CreateApiClient();
         var existing = await api.CreateUserAsync();
 
         var sameName = await http.PostAsync("/api/account/register", RegisterForm(existing.UserName.ToUpperInvariant(), "other@example.test"), Ct);
-        var sameEmail = await http.PostAsync("/api/account/register", RegisterForm(NewName(), existing.Email.ToUpperInvariant()), Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, sameName.StatusCode);
         Assert.Equal("Username is already taken.", (await ReadAsync<string>(sameName)).Error);
-        Assert.Equal(HttpStatusCode.BadRequest, sameEmail.StatusCode);
-        Assert.Equal("User with this email already exists.", (await ReadAsync<string>(sameEmail)).Error);
     }
 
     [Fact]

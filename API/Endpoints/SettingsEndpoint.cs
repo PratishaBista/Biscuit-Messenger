@@ -4,6 +4,7 @@ using API.DTOs;
 using API.Extensions;
 using API.Models;
 using API.Services.Calls;
+using API.Services.Email;
 using API.Services.Presence;
 using API.Services.Sessions;
 using Microsoft.AspNetCore.Identity;
@@ -58,7 +59,8 @@ public static class SettingsEndpoint
 
     /// <summary>Needs the current password, so an unlocked computer isn't enough. Signs out every other device.</summary>
     private static async Task<IResult> ChangePassword(
-        ChangePasswordDto dto, HttpContext http, UserManager<AppUser> userManager, SessionService sessions, ILoggerFactory loggerFactory)
+        ChangePasswordDto dto, HttpContext http, UserManager<AppUser> userManager, SessionService sessions,
+        AccountEmails emails, ILoggerFactory loggerFactory)
     {
         var user = await userManager.FindByIdAsync(http.User.GetUserId());
         if (user is null) return Results.Unauthorized();
@@ -68,10 +70,11 @@ public static class SettingsEndpoint
         {
             var wrongPassword = result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.PasswordMismatch));
             return Results.BadRequest(Response<string>.Failure(
-                wrongPassword ? "Your current password is wrong." : string.Join(" ", result.Errors.Select(e => e.Description))));
+                wrongPassword ? "Your current password is wrong." : AccountEndpoint.Describe(result)));
         }
 
         await sessions.EndOtherSessionsAsync(http);
+        emails.SendPasswordChanged(user);
         loggerFactory.CreateLogger(nameof(SettingsEndpoint)).LogInformation("User {UserId} changed their password", user.Id);
         return Results.Ok(Response<string>.Success(string.Empty, "Password changed."));
     }

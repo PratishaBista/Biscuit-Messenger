@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import { useNavigate } from "react-router-dom";
 import { Layout } from "../../layout/Layout";
 import { useForm } from "react-hook-form";
@@ -6,7 +7,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { api } from "../../services/api";
 import { useState } from "react";
 import { useAuth } from "../../context/auth";
-import { PasswordVisibilityToggle } from "../../components/ui/PasswordVisibilityToggle";
+import { AuthLink } from "../../components/ui/AuthLink";
+import { PasswordInput } from "../../components/ui/PasswordInput";
+import { ResendConfirmation } from "../../components/ui/ResendConfirmation";
 import { StatusHeader } from "../../components/ui/StatusHeader";
 import { FormField } from "../../components/ui/FormField";
 import { ErrorMessage } from "../../components/ui/ErrorMessage";
@@ -22,7 +25,7 @@ type LoginForm = z.infer<typeof loginSchema>;
 export default function Login() {
     const navigate = useNavigate();
     const [error, setError] = useState("");
-    const [showPassword, setShowPassword] = useState(false);
+    const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
     const { login } = useAuth();
 
     const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<LoginForm>({
@@ -32,6 +35,7 @@ export default function Login() {
     const onSubmit = async (data: LoginForm) => {
         try {
             setError("");
+            setUnconfirmed(null);
             const response = await api.post("/account/login", {
                 identifier: data.identifier,
                 password: data.password
@@ -45,6 +49,8 @@ export default function Login() {
             }
         } catch (err) {
             setError(getErrorMessage(err));
+            // Right password, but the email address isn't confirmed yet.
+            if (isAxiosError(err) && err.response?.status === 403) setUnconfirmed(data.identifier);
         }
     };
 
@@ -69,21 +75,12 @@ export default function Login() {
                         </FormField>
 
                         <FormField label="Password" error={errors.password?.message}>
-                            <div className="relative">
-                                <input
-                                    {...register("password")}
-                                    type={showPassword ? "text" : "password"}
-                                    className="input-field pr-12"
-                                />
-                                <PasswordVisibilityToggle
-                                    isVisible={showPassword}
-                                    onToggle={() => setShowPassword(!showPassword)}
-                                />
-                            </div>
+                            <PasswordInput {...register("password")} aria-label="Password" autoComplete="current-password" />
                         </FormField>
                     </div>
 
                     <ErrorMessage message={error} />
+                    {unconfirmed && <ResendConfirmation identifier={unconfirmed} />}
 
                     <div className="pt-4">
                         <button
@@ -95,14 +92,9 @@ export default function Login() {
                         </button>
                     </div>
 
-                    <div className="text-center">
-                        <button
-                            type="button"
-                            onClick={() => navigate("/register")}
-                            className="text-text-muted hover:text-text-main transition-colors text-xs font-small-pixel underline decoration-dotted underline-offset-4 uppercase"
-                        >
-                            Register New User
-                        </button>
+                    <div className="flex justify-between gap-4">
+                        <AuthLink to="/register">Register New User</AuthLink>
+                        <AuthLink to="/forgot-password">Forgot password?</AuthLink>
                     </div>
                 </form>
             </div>
