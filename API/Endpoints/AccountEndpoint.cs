@@ -1,15 +1,19 @@
+using System.ComponentModel.DataAnnotations;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using API.Common;
 using API.Configuration;
+using API.Data;
 using API.DTOs;
 using API.Extensions;
 using API.Models;
+using API.Services.Email;
 using API.Services.Sessions;
 using API.Services.Storage;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace API.Endpoints;
@@ -20,6 +24,14 @@ public static partial class AccountEndpoint
 
     // Same message for "no such user" and "wrong password", so the endpoint can't be used to discover accounts.
     private const string InvalidCredentials = "Invalid username/email or password.";
+
+    private const string CheckInbox = "Check your inbox to finish signing up.";
+    private const string TryAgain = "That didn't go through. Please try again.";
+    private const int MaxEmailLength = 254;
+
+    // Checked when there is no such user, so that answer takes as long as a wrong password.
+    private static readonly string UnknownUserHash =
+        new PasswordHasher<AppUser>().HashPassword(new AppUser(), Guid.NewGuid().ToString());
 
     [GeneratedRegex("^[a-zA-Z0-9._-]{3,30}$")]
     private static partial Regex UserNamePattern();
@@ -48,11 +60,17 @@ public static partial class AccountEndpoint
         return group;
     }
 
-    /// <summary>Creates an account and signs it in.</summary>
+    /// <summary>
+    /// Creates an account that can be used once its email is confirmed. An address that already has an account gets
+    /// the same answer and a different email, so only its owner finds out. (Whether a username is taken does show.)
+    /// Unconfirmed accounts reserve nothing: registering again replaces them, so nobody can sit on someone else's
+    /// address.
+    /// </summary>
     private static async Task<IResult> Register(
         HttpContext http,
+        AppDbContext db,
         UserManager<AppUser> userManager,
-        SessionService sessions,
+        AccountEmails emails,
         IFileStorage storage,
         IOptions<RegistrationOptions> registration,
         ILoggerFactory loggerFactory,
@@ -73,23 +91,44 @@ public static partial class AccountEndpoint
         if (!UserNamePattern().IsMatch(username))
             return Results.BadRequest(Response<string>.Failure("Username must be 3–30 characters: letters, digits, '.', '_' or '-'."));
 
-        if (await userManager.FindByEmailAsync(email) is not null)
-            return Results.BadRequest(Response<string>.Failure("User with this email already exists."));
+        if (email.Length > MaxEmailLength || !new EmailAddressAttribute().IsValid(email))
+            return Results.BadRequest(Response<string>.Failure("Enter a valid email address."));
 
-        if (await userManager.FindByNameAsync(username) is not null)
+        // Before looking at the email, so a weak password gets the same answer for every address.
+        foreach (var validator in userManager.PasswordValidators)
+        {
+            var valid = await validator.ValidateAsync(userManager, new AppUser { UserName = username, Email = email }, password);
+            if (!valid.Succeeded) return Results.BadRequest(Response<string>.Failure(Describe(valid)));
+        }
+
+        var sameName = await userManager.FindByNameAsync(username);
+        if (sameName is { EmailConfirmed: true })
             return Results.BadRequest(Response<string>.Failure("Username is already taken."));
 
-        string? picturePath = null;
+        string? extension = null;
         if (profileImage is not null)
         {
             if (profileImage.Length == 0 || profileImage.Length > ImageUpload.MaxBytes)
                 return Results.BadRequest(Response<string>.Failure("Profile image must be between 1 byte and 2 MB."));
 
             await using var stream = profileImage.OpenReadStream();
-            var extension = await ImageUpload.DetectExtensionAsync(stream, http.RequestAborted);
+            extension = await ImageUpload.DetectExtensionAsync(stream, http.RequestAborted);
             if (extension is null)
                 return Results.BadRequest(Response<string>.Failure("Profile image must be a JPEG, PNG or WebP file."));
+        }
 
+        var sameEmail = await userManager.FindByEmailAsync(email);
+        if (sameEmail is { EmailConfirmed: true })
+        {
+            userManager.PasswordHasher.HashPassword(sameEmail, password); // takes as long as creating an account
+            emails.SendAlreadyRegistered(sameEmail);
+            return Results.Ok(Response<string>.Success(string.Empty, CheckInbox));
+        }
+
+        string? picturePath = null;
+        if (extension is not null)
+        {
+            await using var stream = profileImage!.OpenReadStream();
             picturePath = await storage.SaveAsync(stream, extension, http.RequestAborted);
         }
 
@@ -100,17 +139,41 @@ public static partial class AccountEndpoint
             ProfileImage = picturePath,
         };
 
-        // Identity validates email format/uniqueness and the password policy.
-        var result = await userManager.CreateAsync(user, password ?? string.Empty);
-        if (!result.Succeeded)
+        try
         {
-            return Results.BadRequest(Response<string>.Failure(string.Join(" ", result.Errors.Select(e => e.Description))));
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            foreach (var pending in new[] { sameName, sameEmail }.OfType<AppUser>().DistinctBy(u => u.Id))
+            {
+                // Fails if it was confirmed in the meantime.
+                if (!(await userManager.DeleteAsync(pending)).Succeeded) return Conflict();
+            }
+
+            var result = await userManager.CreateAsync(user, password);
+            if (!result.Succeeded) return Results.BadRequest(Response<string>.Failure(Describe(result)));
+            await transaction.CommitAsync();
+        }
+        catch (DbUpdateException)
+        {
+            return Conflict(); // the same name or email was registered at the same moment
         }
 
         logger.LogInformation("User {UserId} registered", user.Id);
-        await sessions.SignInAsync(http, user);
-        return Results.Ok(Response<UserDto>.Success(UserDto.From(user), "Account created."));
+        await emails.SendConfirmationAsync(user);
+        return Results.Ok(Response<string>.Success(string.Empty, CheckInbox));
     }
+
+    public static string Describe(IdentityResult result) => string.Join(" ", result.Errors.Select(e => e.Description));
+
+    /// <summary>Finds a user by email address or username.</summary>
+    public static async Task<AppUser?> FindByIdentifierAsync(UserManager<AppUser> userManager, string? identifier)
+    {
+        identifier = identifier?.Trim();
+        if (string.IsNullOrEmpty(identifier)) return null;
+        return await userManager.FindByEmailAsync(identifier) ?? await userManager.FindByNameAsync(identifier);
+    }
+
+    private static IResult Conflict() =>
+        Results.Json(Response<string>.Failure(TryAgain), statusCode: StatusCodes.Status409Conflict);
 
     /// <summary>Compares in constant time, so response times don't reveal how much of a guess was right.</summary>
     private static bool IsSameCode(string? given, string expected) =>
@@ -130,10 +193,10 @@ public static partial class AccountEndpoint
         if (string.IsNullOrWhiteSpace(dto.Identifier) || string.IsNullOrEmpty(dto.Password))
             return Results.BadRequest(Response<string>.Failure(InvalidCredentials));
 
-        var identifier = dto.Identifier.Trim();
-        var user = await userManager.FindByEmailAsync(identifier) ?? await userManager.FindByNameAsync(identifier);
+        var user = await FindByIdentifierAsync(userManager, dto.Identifier);
         if (user is null)
         {
+            userManager.PasswordHasher.VerifyHashedPassword(new AppUser(), UnknownUserHash, dto.Password);
             logger.LogInformation("Login failed: unknown identifier");
             return Unauthorized(InvalidCredentials);
         }
@@ -152,6 +215,12 @@ public static partial class AccountEndpoint
         }
 
         await userManager.ResetAccessFailedCountAsync(user);
+
+        // Only after the right password, so it tells strangers nothing.
+        if (!user.EmailConfirmed)
+            return Results.Json(Response<string>.Failure("Confirm your email address first. The link is in your inbox."),
+                statusCode: StatusCodes.Status403Forbidden);
+
         await sessions.SignInAsync(http, user);
         return Results.Ok(Response<UserDto>.Success(UserDto.From(user), "Login successful"));
     }
@@ -175,6 +244,6 @@ public static partial class AccountEndpoint
         return Results.Ok(Response<UserDto>.Success(UserDto.From(user)));
     }
 
-    private static IResult Unauthorized(string error) =>
+    public static IResult Unauthorized(string error) =>
         Results.Json(Response<string>.Failure(error), statusCode: StatusCodes.Status401Unauthorized);
 }

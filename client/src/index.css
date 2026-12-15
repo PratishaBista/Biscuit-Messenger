@@ -120,3 +120,7 @@
     width: 16px;
     height: 16px;
 }
+/* Edge adds its own "show password" button next to ours. */
+input::-ms-reveal {
+    display: none;
+}
