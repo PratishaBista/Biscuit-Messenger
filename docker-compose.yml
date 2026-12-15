@@ -19,7 +19,8 @@ services:
       retries: 10
 
   # TURN relay for calls. Opt in: docker compose --profile turn up -d
-  # Not needed to call between browsers on the same machine or network; needed across restrictive NATs.
+  # Not needed to call between browsers on the same machine or network; needed across restrictive NATs,
+  # and for the "Always relay" setting.
   turn:
     image: coturn/coturn:4.7-alpine
     container_name: webrtc-signalr-turn
@@ -30,11 +31,11 @@ services:
       - /etc/coturn/turnserver.conf
       - --static-auth-secret=${TURN_SECRET:-}
     volumes:
-      - ./docker/coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - ./docker/coturn/turnserver.dev.conf:/etc/coturn/turnserver.conf:ro
     ports:
       - "3478:3478/udp"
       - "3478:3478/tcp"
-      - "49160-49200:49160-49200/udp" # relay range; keep in sync with turnserver.conf
+      - "49160-49200:49160-49200/udp" # relay range; keep in sync with turnserver.dev.conf
 
 volumes:
   pgdata:
