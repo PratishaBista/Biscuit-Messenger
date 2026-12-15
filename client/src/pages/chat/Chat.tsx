@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useAuth } from "../../context/auth";
 import { useChat } from "../../context/chat";
 import { ChatProvider } from "../../context/ChatContext";
@@ -26,6 +27,12 @@ export default function Chat() {
 function ChatScreen() {
     const { user, logout } = useAuth();
     const { state, activeContact } = useChat();
+    const [logoutFailed, setLogoutFailed] = useState(false);
+
+    const handleLogout = () => {
+        setLogoutFailed(false);
+        logout().catch(() => setLogoutFailed(true)); // on success this screen unmounts
+    };
 
     return (
         <div className="flex flex-col gap-2 h-full text-text-main font-pixel">
@@ -38,8 +45,9 @@ function ChatScreen() {
                     </div>
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
+                    {logoutFailed && <span role="alert" className="text-danger text-sm">Couldn't log out. Try again.</span>}
                     <ConnectionIndicator status={state.connection} />
-                    <button type="button" onClick={logout} className="btn px-3 py-1.5">
+                    <button type="button" onClick={handleLogout} className="btn px-3 py-1.5">
                         [ Logout ]
                     </button>
                 </div>

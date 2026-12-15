@@ -44,12 +44,4 @@ public sealed class IceServerProviderTests
     [InlineData("turn:t", Secret, true)]
     public void Turn_needs_a_real_secret(string urls, string secret, bool valid) =>
         Assert.Equal(valid, WebRtcOptions.HasUsableTurnSecret(new WebRtcOptions { TurnUrls = urls, TurnSecret = secret }));
-
-    [Theory]
-    [InlineData("", false)]
-    [InlineData("too-short", false)]
-    [InlineData("change-me-0123456789-0123456789-0123456789", false)]
-    [InlineData(Secret, true)]
-    public void Jwt_needs_a_real_key(string key, bool valid) =>
-        Assert.Equal(valid, JwtOptions.HasUsableKey(new JwtOptions { SecretKey = key }));
 }

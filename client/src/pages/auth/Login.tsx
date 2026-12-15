@@ -38,16 +38,8 @@ export default function Login() {
             });
 
             if (response.data.isSuccess) {
-                const token = response.data.data;
-
-                const userRes = await api.get("/account/me", {
-                    headers: { Authorization: `Bearer ${token}` }
-                });
-
-                if (userRes.data.isSuccess) {
-                    login(token, userRes.data.data);
-                    navigate("/chat");
-                }
+                login(response.data.data);
+                navigate("/chat");
             } else {
                 setError(response.data.message || "Login failed");
             }

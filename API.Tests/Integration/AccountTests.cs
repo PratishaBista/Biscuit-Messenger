@@ -7,8 +7,6 @@ using API.Data;
 using API.DTOs;
 using API.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.JsonWebTokens;
-using Microsoft.IdentityModel.Tokens;
 
 namespace API.Tests.Integration;
 
@@ -45,13 +43,6 @@ public sealed class AccountTests(ApiFixture api)
     private static Task<HttpResponseMessage> LoginAsync(HttpClient http, string identifier, string password) =>
         http.PostAsJsonAsync("/api/account/login", new LoginDto(identifier, password), Ct);
 
-    private static Task<HttpResponseMessage> GetMeAsync(HttpClient http, string token)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Get, "/api/account/me");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        return http.SendAsync(request, Ct);
-    }
-
     [Fact]
     public async Task Register_login_and_read_own_profile()
     {
@@ -65,13 +56,12 @@ public sealed class AccountTests(ApiFixture api)
         {
             var login = await LoginAsync(http, identifier, ApiFixture.Password);
             Assert.Equal(HttpStatusCode.OK, login.StatusCode);
-            var token = (await ReadAsync<string>(login)).Data!;
 
-            var me = await GetMeAsync(http, token);
+            var me = await http.GetAsync("/api/account/me", Ct);
             Assert.DoesNotContain("passwordHash", await me.Content.ReadAsStringAsync(Ct), StringComparison.OrdinalIgnoreCase);
             var user = (await ReadAsync<UserDto>(me)).Data!;
             Assert.Equal(name, user.UserName);
-            Assert.Matches("^https://localhost/uploads/[0-9a-f]{32}\\.png$", user.ProfileImage);
+            Assert.Matches("^/uploads/[0-9a-f]{32}\\.png$", user.ProfileImage);
 
             var image = await http.GetAsync(user.ProfileImage, Ct);
             Assert.Equal(Png, await image.Content.ReadAsByteArrayAsync(Ct));
@@ -149,42 +139,6 @@ public sealed class AccountTests(ApiFixture api)
 
         Assert.Equal(HttpStatusCode.TooManyRequests, (await LoginAsync(http, NewName(), "x")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(api.CreateApiClient(), NewName(), "x")).StatusCode);
-    }
-
-    [Theory]
-    [InlineData("valid", HttpStatusCode.OK)]
-    [InlineData("wrong-key", HttpStatusCode.Unauthorized)]
-    [InlineData("expired", HttpStatusCode.Unauthorized)]
-    [InlineData("wrong-issuer", HttpStatusCode.Unauthorized)]
-    [InlineData("wrong-audience", HttpStatusCode.Unauthorized)]
-    [InlineData("unsigned", HttpStatusCode.Unauthorized)]
-    public async Task Only_tokens_issued_by_this_api_are_accepted(string variant, HttpStatusCode expected)
-    {
-        var user = await api.CreateUserAsync();
-        var key = variant == "wrong-key" ? ApiFixture.NewSecret() : ApiFixture.JwtKey;
-        var now = DateTime.UtcNow;
-        var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
-        {
-            Claims = new Dictionary<string, object> { ["sub"] = user.Id, ["unique_name"] = user.UserName },
-            Issuer = variant == "wrong-issuer" ? "someone-else" : "webrtc-signalr-api",
-            Audience = variant == "wrong-audience" ? "someone-else" : "webrtc-signalr-client",
-            IssuedAt = now.AddHours(-2),
-            NotBefore = now.AddHours(-2),
-            Expires = variant == "expired" ? now.AddMinutes(-5) : now.AddHours(1),
-            SigningCredentials = variant == "unsigned"
-                ? null
-                : new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)), SecurityAlgorithms.HmacSha256),
-        });
-
-        Assert.Equal(expected, (await GetMeAsync(api.CreateApiClient(), token)).StatusCode);
-    }
-
-    [Fact]
-    public async Task The_query_string_token_only_works_for_hubs()
-    {
-        var user = await api.CreateUserAsync();
-        var response = await api.CreateApiClient().GetAsync($"/api/account/me?access_token={user.Token}", Ct);
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]

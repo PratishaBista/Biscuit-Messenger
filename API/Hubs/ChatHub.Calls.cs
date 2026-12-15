@@ -41,7 +41,6 @@ public partial class ChatHub
         if (!presence.IsOnline(targetUserId))
             throw new HubException("User is offline.");
 
-        var baseUrl = Context.GetHttpContext()?.Request.GetPublicBaseUrl() ?? string.Empty;
         var caller = await db.Users
             .AsNoTracking()
             .Where(u => u.Id == me)
@@ -57,7 +56,7 @@ public partial class ChatHub
                 throw new HubException("User is busy.");
         }
 
-        var callerDto = new CallPeerDto(caller.Id, caller.UserName!, caller.FullName, UserDto.ToAbsoluteUrl(caller.ProfileImage, baseUrl));
+        var callerDto = new CallPeerDto(caller.Id, caller.UserName!, caller.FullName, caller.ProfileImage);
         await Clients.User(targetUserId).SendAsync("IncomingCall", new IncomingCallDto(call.Id, callerDto, kind));
 
         logger.LogInformation("Call {CallId} ({Kind}) from {CallerId} to {CalleeId} ringing", call.Id, kind, me, targetUserId);

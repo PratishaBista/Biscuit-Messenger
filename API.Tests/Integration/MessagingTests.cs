@@ -1,4 +1,3 @@
-using System.Net;
 using API.DTOs;
 using API.Models;
 using API.Tests.Infrastructure;
@@ -15,27 +14,6 @@ public sealed class MessagingTests(ApiFixture api)
 
     private static async Task<OnlineUserDto> ContactAsync(HubClient client, TestUser other) =>
         (await client.InvokeAsync<OnlineUserDto[]>("GetUsers")).Single(u => u.Id == other.Id);
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("garbage")]
-    public async Task The_hub_requires_a_valid_token(string? token)
-    {
-        await using var connection = HubClient.Build(api, token);
-        var ex = await Assert.ThrowsAnyAsync<HttpRequestException>(() => connection.StartAsync(Ct));
-        Assert.Equal(HttpStatusCode.Unauthorized, ex.StatusCode);
-    }
-
-    [Fact]
-    public async Task A_token_for_a_deleted_account_cannot_connect()
-    {
-        var user = await api.CreateUserAsync();
-        await api.WithDbAsync(db => db.Users.Where(u => u.Id == user.Id).ExecuteDeleteAsync(Ct));
-
-        await using var connection = HubClient.Build(api, user.Token);
-        await connection.StartAsync(Ct); // the handshake itself succeeds; the server then drops the connection
-        await Assert.ThrowsAnyAsync<Exception>(() => connection.InvokeAsync<OnlineUserDto[]>("GetUsers", Ct));
-    }
 
     [Fact]
     public async Task A_message_reaches_every_tab_of_both_users_and_nobody_else()

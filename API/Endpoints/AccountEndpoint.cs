@@ -3,7 +3,7 @@ using API.Common;
 using API.DTOs;
 using API.Extensions;
 using API.Models;
-using API.Services;
+using API.Services.Sessions;
 using API.Services.Storage;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -25,12 +25,15 @@ public static partial class AccountEndpoint
         var group = app.MapGroup("/api/account").WithTags("account");
 
         group.MapPost("/register", Register)
-            .DisableAntiforgery() // JWT bearer auth, no cookies → no CSRF exposure on this endpoint.
+            .DisableAntiforgery() // CSRF is handled for every endpoint by OriginCheckMiddleware.
             .WithMetadata(new RequestSizeLimitAttribute(3 * 1024 * 1024)) // 2 MB image + form fields
             .RequireRateLimiting(AuthRateLimitPolicy);
 
         group.MapPost("/login", Login)
             .RequireRateLimiting(AuthRateLimitPolicy);
+
+        group.MapPost("/logout", Logout)
+            .RequireAuthorization();
 
         group.MapGet("/me", Me)
             .RequireAuthorization();
@@ -101,8 +104,9 @@ public static partial class AccountEndpoint
 
     private static async Task<IResult> Login(
         LoginDto dto,
+        HttpContext http,
         UserManager<AppUser> userManager,
-        TokenService tokenService,
+        SessionService sessions,
         ILoggerFactory loggerFactory)
     {
         var logger = loggerFactory.CreateLogger(nameof(AccountEndpoint));
@@ -132,7 +136,15 @@ public static partial class AccountEndpoint
         }
 
         await userManager.ResetAccessFailedCountAsync(user);
-        return Results.Ok(Response<string>.Success(tokenService.GenerateToken(user), "Login successful"));
+        await sessions.SignInAsync(http, user);
+        return Results.Ok(Response<UserDto>.Success(UserDto.From(user), "Login successful"));
+    }
+
+    /// <summary>Ends this session on the server and closes its open hub connections. Other devices stay signed in.</summary>
+    private static async Task<IResult> Logout(HttpContext http, SessionService sessions)
+    {
+        await sessions.SignOutAsync(http);
+        return Results.Ok(Response<string>.Success(string.Empty, "Logged out."));
     }
 
     private static async Task<IResult> Me(HttpContext http, UserManager<AppUser> userManager)
@@ -140,11 +152,11 @@ public static partial class AccountEndpoint
         var user = await userManager.FindByIdAsync(http.User.GetUserId());
         if (user is null)
         {
-            // Valid token, but the account no longer exists.
+            // Deleted between the session check and here.
             return Unauthorized("Account not found.");
         }
 
-        return Results.Ok(Response<UserDto>.Success(UserDto.From(user, http.Request.GetPublicBaseUrl())));
+        return Results.Ok(Response<UserDto>.Success(UserDto.From(user)));
     }
 
     private static IResult Unauthorized(string error) =>
