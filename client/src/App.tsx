@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import type { ReactNode } from "react";
+import Home from "./pages/Home";
 import Login from "./pages/auth/Login";
 import Register from "./pages/auth/Register";
 import Chat from "./pages/chat/Chat";
@@ -13,7 +14,7 @@ function PrivateRoute({ children }: { children: ReactNode }) {
     return <div className="min-h-screen bg-canvas flex items-center justify-center font-pixel">LOADING_SYSTEM_RESOURCES...</div>;
   }
 
-  return user ? children : <Navigate to="/" />;
+  return user ? children : <Navigate to="/login" replace />;
 }
 
 function App() {
@@ -21,7 +22,8 @@ function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<Login />} />
+          <Route path="/" element={<Home />} />
+          <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/chat" element={
             <PrivateRoute>

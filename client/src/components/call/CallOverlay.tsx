@@ -49,10 +49,10 @@ export function CallOverlay() {
     const remoteHasVideo = (call.remoteStream?.getVideoTracks().length ?? 0) > 0;
 
     const title =
-        call.phase === "incoming" ? "INCOMING_CALL.EXE"
-        : call.phase === "outgoing" ? "CALLING.EXE"
-        : call.phase === "ended" ? "CALL_ENDED.EXE"
-        : "CALL.EXE";
+        call.phase === "incoming" ? "INCOMING_CALL"
+        : call.phase === "outgoing" ? "CALLING"
+        : call.phase === "ended" ? "CALL_ENDED"
+        : "CALL";
 
     const status =
         call.phase === "incoming" ? `Incoming ${kindLabel}...`

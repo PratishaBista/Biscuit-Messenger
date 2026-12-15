@@ -64,7 +64,7 @@ export default function Register() {
             });
 
             if (response.data.isSuccess) {
-                navigate("/");
+                navigate("/login");
             } else {
                 setError(typeof response.data.message === 'string' ? response.data.message : "Registration failed");
             }
@@ -77,7 +77,7 @@ export default function Register() {
         <Layout centered>
             <div className="flex flex-col gap-10 w-full font-pixel">
                 <StatusHeader
-                    title="USER_REGISTER.SYS"
+                    title="USER_REGISTER"
                     subtitle="Create new identity profile."
                 />
 
@@ -154,7 +154,7 @@ export default function Register() {
                     <div className="text-center">
                         <button
                             type="button"
-                            onClick={() => navigate("/")}
+                            onClick={() => navigate("/login")}
                             className="text-text-muted hover:text-text-main transition-colors text-xs font-small-pixel underline decoration-dotted underline-offset-4 uppercase"
                         >
                             Already have account? Login.
