@@ -10,7 +10,7 @@ namespace API.Tests.Unit;
 
 public sealed class IceServerProviderTests
 {
-    private const string Secret = "unit-test-turn-secret-0123456789abcdef";
+    private const string Secret = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"; // 32 bytes, the minimum
     private readonly FakeTimeProvider _clock = new(DateTimeOffset.FromUnixTimeSeconds(1_800_000_000));
 
     private IceServerProvider Create(WebRtcOptions options) => new(Options.Create(options), _clock);
@@ -49,7 +49,7 @@ public sealed class IceServerProviderTests
     [InlineData("", false)]
     [InlineData("too-short", false)]
     [InlineData("change-me-0123456789-0123456789-0123456789", false)]
-    [InlineData("a-perfectly-fine-signing-key-0123456789", true)]
+    [InlineData(Secret, true)]
     public void Jwt_needs_a_real_key(string key, bool valid) =>
         Assert.Equal(valid, JwtOptions.HasUsableKey(new JwtOptions { SecretKey = key }));
 }
