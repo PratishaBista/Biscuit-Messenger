@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using API.Data;
 using API.Hubs;
 using API.Models;
@@ -27,9 +28,12 @@ public sealed class ApiCollection : ICollectionFixture<ApiFixture>
 /// </summary>
 public sealed class ApiFixture : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    public const string Password = "Passw0rd!";
-    public const string JwtKey = "integration-tests-signing-key-0123456789";
-    public const string TurnSecret = "integration-tests-turn-secret-0123456789";
+    // Random per run, so no credential-like values live in the repository.
+    public static readonly string Password = $"Aa1!{Guid.NewGuid():N}"; // meets the password policy
+    public static readonly string JwtKey = NewSecret();
+    public static readonly string TurnSecret = NewSecret();
+
+    public static string NewSecret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
     /// <summary>Sets the client IP the API sees, so tests don't share one auth rate-limit bucket.</summary>
     private const string ClientIpHeader = "X-Test-Client-Ip";

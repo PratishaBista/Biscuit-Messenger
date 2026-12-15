@@ -20,13 +20,13 @@ public sealed class AccountTests(ApiFixture api)
 
     private static string NewName() => $"reg-{Guid.NewGuid():N}"[..20];
 
-    private static MultipartFormDataContent RegisterForm(string username, string? email = null, string password = ApiFixture.Password, byte[]? image = null)
+    private static MultipartFormDataContent RegisterForm(string username, string? email = null, string? password = null, byte[]? image = null)
     {
         var form = new MultipartFormDataContent
         {
             { new StringContent("Test Person"), "fullName" },
             { new StringContent(email ?? $"{username}@example.test"), "email" },
-            { new StringContent(password), "password" },
+            { new StringContent(password ?? ApiFixture.Password), "password" },
             { new StringContent(username), "username" },
         };
         if (image is not null)
@@ -120,8 +120,8 @@ public sealed class AccountTests(ApiFixture api)
         var http = api.CreateApiClient();
         var user = await api.CreateUserAsync();
 
-        var wrongPassword = await LoginAsync(http, user.UserName, "Wrong1!");
-        var unknownUser = await LoginAsync(http, NewName(), "Wrong1!");
+        var wrongPassword = await LoginAsync(http, user.UserName, "wrong");
+        var unknownUser = await LoginAsync(http, NewName(), "wrong");
 
         Assert.Equal(HttpStatusCode.Unauthorized, wrongPassword.StatusCode);
         Assert.Equal(wrongPassword.StatusCode, unknownUser.StatusCode);
@@ -133,7 +133,7 @@ public sealed class AccountTests(ApiFixture api)
     {
         var http = api.CreateApiClient();
         var user = await api.CreateUserAsync();
-        for (var i = 0; i < 5; i++) await LoginAsync(http, user.UserName, "Wrong1!");
+        for (var i = 0; i < 5; i++) await LoginAsync(http, user.UserName, "wrong");
 
         var correct = await LoginAsync(http, user.UserName, ApiFixture.Password);
         Assert.Equal(HttpStatusCode.Unauthorized, correct.StatusCode);
@@ -161,7 +161,7 @@ public sealed class AccountTests(ApiFixture api)
     public async Task Only_tokens_issued_by_this_api_are_accepted(string variant, HttpStatusCode expected)
     {
         var user = await api.CreateUserAsync();
-        var key = variant == "wrong-key" ? "another-signing-key-0123456789-0123456789" : ApiFixture.JwtKey;
+        var key = variant == "wrong-key" ? ApiFixture.NewSecret() : ApiFixture.JwtKey;
         var now = DateTime.UtcNow;
         var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
