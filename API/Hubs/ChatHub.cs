@@ -114,7 +114,7 @@ public partial class ChatHub(
 
         var users = await db.Users
             .AsNoTracking()
-            .Where(u => u.Id != me)
+            .Where(u => u.Id != me && u.EmailConfirmed)
             .Select(u => new
             {
                 u.Id,
@@ -235,7 +235,7 @@ public partial class ChatHub(
         if (existing is not null)
             return AcknowledgeDuplicate(existing, request);
 
-        if (!await db.Users.AnyAsync(u => u.Id == request.ReceiverId))
+        if (!await db.Users.AnyAsync(u => u.Id == request.ReceiverId && u.EmailConfirmed))
             throw new HubException("Recipient not found.");
 
         switch (await blocks.GetStateAsync(me, request.ReceiverId))

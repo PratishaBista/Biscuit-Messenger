@@ -1,12 +1,12 @@
-import { useNavigate } from "react-router-dom";
 import { Layout } from "../../layout/Layout";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { api } from "../../services/api";
 import { useEffect, useState } from "react";
-import { useAuth } from "../../context/auth";
-import { PasswordVisibilityToggle } from "../../components/ui/PasswordVisibilityToggle";
+import { AuthLink } from "../../components/ui/AuthLink";
+import { PasswordInput } from "../../components/ui/PasswordInput";
+import { ResendConfirmation } from "../../components/ui/ResendConfirmation";
 import { StatusHeader } from "../../components/ui/StatusHeader";
 import { FormField } from "../../components/ui/FormField";
 import { ErrorMessage } from "../../components/ui/ErrorMessage";
@@ -23,11 +23,9 @@ const registerSchema = z.object({
 type RegisterForm = z.infer<typeof registerSchema>;
 
 export default function Register() {
-    const navigate = useNavigate();
     const [error, setError] = useState("");
-    const [showPassword, setShowPassword] = useState(false);
+    const [sentTo, setSentTo] = useState<string | null>(null);
     const [inviteRequired, setInviteRequired] = useState(false);
-    const { login } = useAuth();
 
     useEffect(() => {
         api.get("/account/registration")
@@ -69,8 +67,7 @@ export default function Register() {
             });
 
             if (response.data.isSuccess) {
-                login(response.data.data); // registering also signs in
-                navigate("/chat");
+                setSentTo(data.email);
             } else {
                 setError(typeof response.data.message === 'string' ? response.data.message : "Registration failed");
             }
@@ -78,6 +75,21 @@ export default function Register() {
             setError(getErrorMessage(err));
         }
     };
+
+    if (sentTo) {
+        return (
+            <Layout centered>
+                <div className="flex flex-col gap-8">
+                    <StatusHeader title="CHECK_YOUR_INBOX" subtitle="Open the link in the email to finish signing up." />
+                    <p className="text-center text-sm font-small-pixel break-all">Sent to {sentTo}</p>
+                    <ResendConfirmation identifier={sentTo} />
+                    <div className="text-center">
+                        <AuthLink to="/login">Back to login</AuthLink>
+                    </div>
+                </div>
+            </Layout>
+        );
+    }
 
     return (
         <Layout centered>
@@ -126,17 +138,7 @@ export default function Register() {
                                 </div>
                             }
                         >
-                            <div className="relative">
-                                <input
-                                    {...register("password")}
-                                    type={showPassword ? "text" : "password"}
-                                    className="input-field pr-12"
-                                />
-                                <PasswordVisibilityToggle
-                                    isVisible={showPassword}
-                                    onToggle={() => setShowPassword(!showPassword)}
-                                />
-                            </div>
+                            <PasswordInput {...register("password")} aria-label="Password" autoComplete="new-password" />
                         </FormField>
 
                         {inviteRequired && (
@@ -159,13 +161,7 @@ export default function Register() {
                     </div>
 
                     <div className="text-center">
-                        <button
-                            type="button"
-                            onClick={() => navigate("/login")}
-                            className="text-text-muted hover:text-text-main transition-colors text-xs font-small-pixel underline decoration-dotted underline-offset-4 uppercase"
-                        >
-                            Already have account? Login.
-                        </button>
+                        <AuthLink to="/login">Already have account? Login.</AuthLink>
                     </div>
                 </form>
             </div>

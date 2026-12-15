@@ -18,6 +18,17 @@ services:
       timeout: 3s
       retries: 10
 
+  # Catches every email the API sends in development. Nothing is delivered: read them at http://localhost:8026
+  mail:
+    image: axllent/mailpit:v1.27
+    container_name: webrtc-signalr-mail
+    restart: unless-stopped
+    environment:
+      MP_MAX_MESSAGES: 500
+    ports:
+      - "127.0.0.1:${MAIL_SMTP_PORT:-1026}:1025"
+      - "127.0.0.1:${MAIL_UI_PORT:-8026}:8025"
+
   # TURN relay for calls. Opt in: docker compose --profile turn up -d
   # Not needed to call between browsers on the same machine or network; needed across restrictive NATs,
   # and for the "Always relay" setting.
