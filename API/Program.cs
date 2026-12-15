@@ -9,6 +9,7 @@ using API.Models;
 using API.Security;
 using API.Services.Blocks;
 using API.Services.Calls;
+using API.Services.Email;
 using API.Services.Presence;
 using API.Services.Sessions;
 using API.Services.Storage;
@@ -43,6 +44,12 @@ builder.Services.AddOptions<FrontendOptions>()
 builder.Services.AddOptions<RegistrationOptions>()
     .Bind(config.GetSection(RegistrationOptions.SectionName))
     .Validate(RegistrationOptions.HasUsableInviteCode, $"Registration:InviteCode (env Registration__InviteCode) must be at least {RegistrationOptions.MinInviteCodeLength} characters, or empty for open registration.")
+    .ValidateOnStart();
+
+builder.Services.AddOptions<EmailOptions>()
+    .Bind(config.GetSection(EmailOptions.SectionName))
+    .Validate(EmailOptions.IsComplete, "Email:Host and Email:From must be set (env Email__Host, Email__From).")
+    .Validate(EmailOptions.ProtectsPassword, "Email:Security must be StartTls or SslOnConnect when Email:Password is set.")
     .ValidateOnStart();
 
 builder.Services.AddOptions<StorageOptions>().Bind(config.GetSection(StorageOptions.SectionName));
@@ -81,9 +88,11 @@ builder.Services.AddIdentityCore<AppUser>(o =>
         o.Lockout.AllowedForNewUsers = true;
         o.Lockout.MaxFailedAccessAttempts = 5;
         o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+        o.Tokens.PasswordResetTokenProvider = PasswordResetTokenProvider.ProviderName;
     })
     .AddEntityFrameworkStores<AppDbContext>()
-    .AddDefaultTokenProviders();
+    .AddDefaultTokenProviders()
+    .AddTokenProvider<PasswordResetTokenProvider>(PasswordResetTokenProvider.ProviderName);
 
 // ---------- Authentication (ADR-0007) ----------
 // An encrypted HttpOnly cookie that refers to a session row. The row is checked on every request, so logout
@@ -144,6 +153,11 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<SessionService>();
 builder.Services.AddScoped<BlockService>();
 builder.Services.AddScoped<PresenceAnnouncer>();
+builder.Services.AddScoped<AccountEmails>();
+builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+builder.Services.AddSingleton<EmailAddressLimiter>();
+builder.Services.AddSingleton<EmailQueue>();
+builder.Services.AddHostedService(services => services.GetRequiredService<EmailQueue>());
 builder.Services.AddSingleton<SessionConnections>();
 builder.Services.AddSingleton<IFileStorage, LocalFileStorage>();
 builder.Services.AddSingleton<IPresenceTracker, PresenceTracker>();
@@ -197,6 +211,7 @@ app.UseAuthorization();
 
 app.MapHub<ChatHub>("/hubs/chat", o => o.CloseOnAuthenticationExpiration = true);
 app.MapAccountEndpoint();
+app.MapAccountEmailEndpoint();
 app.MapSettingsEndpoint();
 
 // Liveness: the process is up. Readiness: dependencies (PostgreSQL) are reachable.

@@ -17,6 +17,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
         builder.Entity<AppUser>(user =>
         {
             user.Property(u => u.ProfileImage).HasMaxLength(300);
+
+            // Identity checks this too, but two sign-ups at the same moment would both pass that check.
+            user.HasIndex(u => u.NormalizedEmail).HasDatabaseName("EmailIndex").IsUnique();
         });
 
         builder.Entity<UserSession>(session =>

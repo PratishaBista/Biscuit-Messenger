@@ -2,6 +2,9 @@
 @API = https://localhost:5001
 # Must match Frontend__Origin, or state-changing requests are refused (CSRF protection).
 @ORIGIN = http://localhost:5173
+# Fill these in locally (8+ characters: upper and lower case, a digit and a symbol). Don't commit them.
+@PASSWORD = 
+@NEW_PASSWORD = 
 
 ### Health
 GET {{API}}/
@@ -22,15 +25,43 @@ test@example.com
 --b
 Content-Disposition: form-data; name="password"
 
-Passw0rd!
+{{PASSWORD}}
 --b--
+
+### Confirm email. id and token are in the link in the email: http://localhost:8026
+POST {{API}}/api/account/confirm-email
+Origin: {{ORIGIN}}
+Content-Type: application/json
+
+{ "id": "from-the-link", "token": "from-the-link", "password": "{{PASSWORD}}" }
+
+### Send the confirmation email again
+POST {{API}}/api/account/resend-confirmation
+Origin: {{ORIGIN}}
+Content-Type: application/json
+
+{ "identifier": "testuser" }
+
+### Forgot password
+POST {{API}}/api/account/forgot-password
+Origin: {{ORIGIN}}
+Content-Type: application/json
+
+{ "identifier": "testuser" }
+
+### Reset password
+POST {{API}}/api/account/reset-password
+Origin: {{ORIGIN}}
+Content-Type: application/json
+
+{ "id": "from-the-link", "token": "from-the-link", "newPassword": "{{NEW_PASSWORD}}" }
 
 ### Login (identifier = email or username). The session cookie is kept for the next requests.
 POST {{API}}/api/account/login
 Origin: {{ORIGIN}}
 Content-Type: application/json
 
-{ "identifier": "testuser", "password": "Passw0rd!" }
+{ "identifier": "testuser", "password": "{{PASSWORD}}" }
 
 ### Settings
 GET {{API}}/api/settings
