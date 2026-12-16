@@ -12,6 +12,7 @@ const api = {
 export default defineConfig({
   plugins: [react()],
   server: {
+    allowedHosts: ['.ts.net'], // opened from a phone through Tailscale
     proxy: {
       '/api': api,
       '/uploads': api,
