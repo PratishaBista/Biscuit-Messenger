@@ -4,8 +4,6 @@
 
 <h1 align="center">Biscuit</h1>
 
-<p align="center">A messenger app built for the sheer joy of learning networking :))</p>
-
 Biscuit is a web messenger with real-time chat and peer-to-peer voice and video calls. It also shows what happens underneath: turn on "Stats for nerds" to see the route a call takes, how long each setup step took, and how the connection is doing.
 
 ## Features
@@ -73,6 +71,20 @@ sequenceDiagram
 - **STUN** tells a browser its public address. **ICE** tests the possible paths and picks one that works.
 - **TURN** relays the call when no direct path works, or when someone chose "Always relay". The API gives out short-lived TURN credentials, so the shared secret never reaches the browser. The relay can't read the media, because it's encrypted between the browsers.
 
+### TCP and UDP
+
+| Traffic | Runs over |
+|---|---|
+| REST requests | HTTPS over TCP |
+| Messages and call signaling | WebSocket over TCP. SignalR falls back to Server-Sent Events or long polling if WebSockets are blocked |
+| STUN | UDP |
+| Call audio and video | SRTP over UDP |
+| Browser to TURN relay | UDP, or TCP if UDP is blocked |
+
+Messages use TCP because every one has to arrive, in order. Calls use UDP because late audio is useless: TCP would hold back new packets while it resends a lost one, and the call would stutter. With UDP, a lost packet is a brief glitch and the call carries on.
+
+"Stats for nerds" shows which protocol a call is using, and Settings shows how the chat is connected.
+
 ### Login and security
 
 - Logins are stored in the database, and the browser only gets an encrypted `HttpOnly` cookie. Logging out works immediately and closes open connections.
@@ -115,8 +127,6 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173 and create an account. Emails aren't really sent in development: the confirmation link is in the local inbox at http://localhost:8026.
-
 To try a call on one computer, log in with a second account in a private window.
 
 ### Use the call relay
@@ -143,23 +153,7 @@ dotnet test --project API.Tests
 
 Docker must be running. The integration tests start their own PostgreSQL container and connect with real SignalR clients. To run only the unit tests, which don't need Docker, add `--filter-namespace API.Tests.Unit`.
 
-## Project structure
-
-```
-API/                  Backend
-  Endpoints/          REST: accounts, email links, settings
-  Hubs/               SignalR: chat, calls, blocking
-  Services/           Sessions, presence, calls, email, file storage
-  Data/, Migrations/  Database
-API.Tests/            Unit and integration tests
-client/src/
-  context/            Login, chat and call state
-  components/         Chat, call and shared UI
-  lib/callStats.ts    Reads the WebRTC stats
-docker/coturn/        TURN relay config
-```
-
-## Known limits
+## Limitations
 
 - Messages are encrypted in transit but not end to end, so the server can read them. Call media is encrypted between the browsers.
 - Incoming calls only ring while the app is open.
