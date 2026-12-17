@@ -1,4 +1,4 @@
-Here's mine and my friends' very own private chat app, which I've been wanting to make for AGES. And don't ask about the name. I was too lazy to brainstorm. I was too lazy to brainstorm. I happened to be munching on a biscuit apparently made from "kodo" and went with it (╥ ᴗ ╥). 
+Here's mine and my friends' very own private chat app, which I've been wanting to make for AGES. And don't ask about the name. I happened to be munching on a biscuit apparently made from "kodo" and went with it (╥ ᴗ ╥)
 
 <p align="center">
   <img src="client/public/icons/icon-512.png" alt="Biscuit logo: a smiling pixel-art biscuit" width="160">
