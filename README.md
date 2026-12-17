@@ -17,11 +17,11 @@ Biscuit is a private web messenger with real-time chat and peer-to-peer voice an
 
 | Home | Chat (Desktop) |
 | :---: | :---: |
-| <img src="image.png" alt="Biscuit home page showing the main layout, conversation list, and online status indicators" width="420"> | <img src="image-1.png" alt="Biscuit one-to-one chat interface displaying real-time messages, typing hints, and read receipts" width="420"> |
+| <img src="vault/png/image.png" alt="Biscuit home page showing the main layout, conversation list, and online status indicators" width="420"> | <img src="vault/png/image-1.png" alt="Biscuit one-to-one chat interface displaying real-time messages, typing hints, and read receipts" width="420"> |
 
 | Settings | Incoming call (mobile) |
 | :---: | :---: |
-| <img src="image-2.png" alt="Biscuit settings page with privacy controls, call relay toggle, and Stats for nerds option" width="420"> | <img src="image-3.png" alt="Incoming call notification on a phone running Biscuit as an installed web app" width="220"> |
+| <img src="vault/png/image-2.png" alt="Biscuit settings page with privacy controls, call relay toggle, and Stats for nerds option" width="420"> | <img src="vault/png/image-3.png" alt="Incoming call notification on a phone running Biscuit as an installed web app" width="220"> |
 
 | Part | Built with |
 |---|---|
